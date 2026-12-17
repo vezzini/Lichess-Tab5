@@ -13,6 +13,12 @@ jobs:
       matrix:
         target: [firmware, sim]
     steps:
+      - name: Free runner disk space (ESP-IDF image + managed components need ~10 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af
+          df -h /
+
       - uses: actions/checkout@v4
 
       - name: Build dev container image
