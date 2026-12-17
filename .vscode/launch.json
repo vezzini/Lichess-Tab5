@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Simulator (gdb)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/sim/build/lichess_tab5_sim",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "preLaunchTask": "sim: build"
+    },
+    {
+      "name": "Tab5 (OpenOCD, USB-JTAG; start OpenOCD from the ESP-IDF extension first)",
+      "type": "gdbtarget",
+      "request": "attach",
+      "program": "${workspaceFolder}/firmware/build/lichess_tab5.elf",
+      "initCommands": ["set remotetimeout 20", "target extended-remote :3333", "mon reset halt", "maintenance flush register-cache", "thb app_main"]
+    }
+  ]
+}

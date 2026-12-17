@@ -1,0 +1,9 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "firmware: build", "type": "shell", "command": "idf.py -C firmware build", "group": "build", "problemMatcher": ["$gcc"] },
+    { "label": "firmware: flash + monitor", "type": "shell", "command": "idf.py -C firmware -p /dev/tab5 flash monitor", "problemMatcher": [] },
+    { "label": "sim: build", "type": "shell", "command": "cmake -S sim -B sim/build -G Ninja && cmake --build sim/build", "group": { "kind": "build", "isDefault": true }, "problemMatcher": ["$gcc"] },
+    { "label": "sim: run", "type": "shell", "command": "./sim/build/lichess_tab5_sim", "dependsOn": "sim: build", "problemMatcher": [] }
+  ]
+}

@@ -1,0 +1,11 @@
+build/
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/dependencies.lock.bak
+sim/build/
+.cache/
+compile_commands.json
+*.swp
+.vscode/*.log

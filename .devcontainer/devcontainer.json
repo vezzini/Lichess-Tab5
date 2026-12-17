@@ -1,0 +1,36 @@
+{
+  "name": "Lichess-Tab5",
+  "build": { "dockerfile": "Dockerfile" },
+  "runArgs": [
+    // USB serial (ttyACM, major 166) and raw USB for OpenOCD/JTAG (major 189); survives re-plugging
+    "--device-cgroup-rule=c 166:* rmw",
+    "--device-cgroup-rule=c 189:* rmw",
+    "-v", "/dev:/dev",
+    // Wayland socket for the SDL simulator window
+    "-v", "${localEnv:XDG_RUNTIME_DIR}/${localEnv:WAYLAND_DISPLAY}:/tmp/wayland-0"
+  ],
+  "containerEnv": {
+    "WAYLAND_DISPLAY": "wayland-0",
+    "XDG_RUNTIME_DIR": "/tmp",
+    "SDL_VIDEODRIVER": "wayland"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "espressif.esp-idf-extension",
+        "llvm-vs-code-extensions.vscode-clangd",
+        "ms-vscode.cmake-tools"
+      ],
+      "settings": {
+        "idf.espIdfPath": "/opt/esp/idf",
+        "idf.toolsPath": "/opt/esp",
+        "idf.gitPath": "/usr/bin/git",
+        "idf.port": "/dev/tab5",
+        "idf.flashType": "UART",
+        "cmake.sourceDirectory": "${workspaceFolder}/sim",
+        "cmake.buildDirectory": "${workspaceFolder}/sim/build",
+        "C_Cpp.intelliSenseEngine": "disabled"
+      }
+    }
+  }
+}

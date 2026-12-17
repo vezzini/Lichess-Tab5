@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [firmware, sim]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build dev container image
+        run: docker build -t lichess-tab5-dev .devcontainer
+
+      - name: Build firmware (esp32p4)
+        if: matrix.target == 'firmware'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work/firmware lichess-tab5-dev \
+            idf.py set-target esp32p4 build
+
+      - name: Build simulator and smoke-run it headless
+        if: matrix.target == 'sim'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work lichess-tab5-dev bash -c '
+            cmake -S sim -B sim/build -G Ninja &&
+            cmake --build sim/build &&
+            SDL_VIDEODRIVER=dummy SIM_EXIT_AFTER_MS=1000 ./sim/build/lichess_tab5_sim'
+
+      - name: Upload firmware binaries
+        if: matrix.target == 'firmware'
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            firmware/build/*.bin
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin
+            firmware/build/flasher_args.json
