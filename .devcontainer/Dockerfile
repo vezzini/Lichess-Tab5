@@ -1,6 +1,6 @@
 # Pinned toolchain for Lichess-Tab5.
-# IDF v5.5.1: supported by espressif/m5stack_tab5 BSP (>=5.4), matches the plan's pin.
-ARG IDF_VERSION=v5.5.1
+# IDF v5.5.7: Tab5 BSP needs >=5.4; esp_lvgl_port 2.x needs >=5.5.5 (DSI on_frame_buf_complete).
+ARG IDF_VERSION=v5.5.7
 FROM espressif/idf:${IDF_VERSION}
 
 # Simulator (SDL2 + libcurl), debugging and language server.

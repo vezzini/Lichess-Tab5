@@ -8,7 +8,7 @@ Games run through the official Lichess API. Stockfish runs server-side and never
 ## Repo layout
 
 ```
-.devcontainer/   pinned toolchain: ESP-IDF v5.5.1 + SDL2/libcurl for the simulator
+.devcontainer/   pinned toolchain: ESP-IDF v5.5.7 + SDL2/libcurl for the simulator
 firmware/        ESP-IDF project for the Tab5 (BSP espressif/m5stack_tab5, LVGL 9.2)
 sim/             PC simulator: CMake + SDL2, 1280×720 window, mouse = touch
 src/             shared code, no ESP-IDF headers: ui/ board_view/ chess_core/ lichess/ engine/ hal/
@@ -52,7 +52,7 @@ On an X11 host, set `SDL_VIDEODRIVER=x11` and pass `DISPLAY` and `/tmp/.X11-unix
 
 | Component | Version | Where |
 |---|---|---|
-| ESP-IDF | v5.5.1 | `.devcontainer/Dockerfile` |
+| ESP-IDF | v5.5.7 (esp_lvgl_port 2.x needs ≥ 5.5.5) | `.devcontainer/Dockerfile` |
 | Tab5 BSP | `espressif/m5stack_tab5` ~1.3.4 | `firmware/main/idf_component.yml` |
 | LVGL | 9.2.2 | `idf_component.yml` and `sim/CMakeLists.txt` |
 
