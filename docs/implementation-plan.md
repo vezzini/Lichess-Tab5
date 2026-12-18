@@ -2,7 +2,7 @@
 
 Goal: a native chess client for the M5Stack Tab5 that feels like lichess.org and uses a free, server-side Stockfish. The device itself does not run the engine.
 
-Visual overview (architecture, engine options, milestone timeline): [Tab5 chess app plan whiteboard](https://claude.ai/artifact/HYfhFQbwup3tm5U2sz2i7U)
+Visual overview (architecture, engine options, milestone timeline): [Tab5 chess app plan whiteboard](https://claude.ai/artifact/HYfhFQbwup3tm5U2sz2i7U) (snapshot: [whiteboard.png](whiteboard.png))
 
 ## 1. Key decision: what "port of lichess" means
 
