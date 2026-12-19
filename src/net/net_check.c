@@ -27,6 +27,13 @@ bool net_check_run(const char *ssid, const char *password, char *summary, size_t
         snprintf(summary, len, "Wi-Fi OK\nlichess.org: connection failed (%d)", status);
         return false;
     }
-    snprintf(summary, len, "Wi-Fi OK\nlichess.org: HTTP %d in %u ms\n%s", status, ms, body);
-    return status == 200;
+    /* Raw reply goes to the console only: /api/status is lichess's legacy mobile-app
+     * endpoint and always says "mustUpgrade": true, which is irrelevant here. */
+    printf("net_check: GET %s -> HTTP %d in %u ms: %s\n", NET_CHECK_URL, status, ms, body);
+    if (status == 200) {
+        snprintf(summary, len, "Wi-Fi OK\nlichess.org reachable: HTTPS OK in %u ms", ms);
+        return true;
+    }
+    snprintf(summary, len, "Wi-Fi OK\nlichess.org: unexpected HTTP %d", status);
+    return false;
 }
