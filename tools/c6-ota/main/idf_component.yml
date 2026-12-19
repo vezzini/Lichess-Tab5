@@ -1,0 +1,7 @@
+dependencies:
+  idf: ">=5.4"
+  espressif/m5stack_tab5: "~1.3.4"   # official Tab5 BSP: MIPI-DSI panel (ILI9881C / ST7123) + touch (GT911 / ST7123), ES8388, PMIC
+  # Wi-Fi via the ESP32-C6 co-processor over SDIO. Same versions as M5Stack's
+  # Tab5 demo, whose C6 firmware is ESP-Hosted 2.12.12 (host and slave should match).
+  espressif/esp_hosted: "2.12.12"
+  espressif/esp_wifi_remote: "1.6.4"

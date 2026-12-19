@@ -9,3 +9,8 @@ sim/build/
 compile_commands.json
 *.swp
 .vscode/*.log
+tools/c6-ota/build/
+tools/c6-ota/sdkconfig
+tools/c6-ota/sdkconfig.old
+tools/c6-ota/managed_components/
+tools/c6-ota/fw/

@@ -75,7 +75,7 @@ The BSP covers both panel/touch variants (ILI9881C + GT911 and ST7123). `sdkconf
 - [x] Shared bring-up screen (720×720 board + 560 px panel) on both targets
 - [x] Display, touch and landscape orientation on the device (board v3: ST7121 panel, ST712x touch)
 - [x] Wi-Fi via the ESP32-C6 (esp_wifi_remote / esp-hosted), HTTPS GET `https://lichess.org/api/status`: HTTP 200 on the device (~1.1 s) and in the simulator
-- [ ] Upgrade the C6 to ESP-Hosted 2.12.12: it reports version 0.0.0, and the host warns of RPC timeouts (needed before the M3/M4 game streams)
+- [x] C6 upgraded from ESP-Hosted 1.4.1 to 2.12.12 over SDIO with [tools/c6-ota](tools/c6-ota/README.md); version warning gone
 - [ ] OpenOCD breakpoint in `app_main`
 
 See [docs/implementation-plan.md](docs/implementation-plan.md) for the full plan and milestones.

@@ -1,0 +1,2 @@
+# Applied after firmware/sdkconfig.defaults.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../firmware/partitions.csv"
