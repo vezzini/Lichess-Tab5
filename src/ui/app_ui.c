@@ -1,11 +1,14 @@
 #include "app_ui.h"
 #include "app_ui_internal.h"
+#include "games/game_store.h"
 #include <stdint.h>
 #include <stdio.h>
 
 /* Start-up screen, M1 hot-seat: two players share the board (board_view) on
  * the left; the 560 px side panel on the right shows the game status, the move
- * list and the New game / Undo / Flip buttons, with the network status below. */
+ * list and the New game / Undo / Flip buttons, with the network status below.
+ * Games are saved as PGN (games/game_store.h) when they end and when a new
+ * game is started; a game keeps its file if it goes on after an undo. */
 
 #define PANEL_TEXT   0xBABABA
 #define PANEL_MUTED  0x999999
@@ -13,13 +16,16 @@
 #define BUTTON_BG    0x3A3936
 #define CURRENT_BG   0x4A4844   /* the last move in the list */
 #define GAME_OVER    0xE8C547
+#define ERROR_RED    0xCC3333
 #define FONT         (&lv_font_montserrat_28)
 
 static app_ui_handles_t s_ui;
 static lv_obj_t *s_net_status;
 static lv_obj_t *s_current;     /* move-list label of the last move */
+static char s_file[GAME_STORE_NAME_MAX];   /* the current game's file, "" until saved */
 
 const app_ui_handles_t *app_ui_handles(void) { return &s_ui; }
+const char *app_ui_game_file(void) { return s_file; }
 
 /* ---- move list ---------------------------------------------------------- */
 
@@ -113,14 +119,29 @@ static void update_panel(void)
     sync_moves();
 }
 
+static void save_game(void)
+{
+    if (cc_ply_count(s_ui.game) == 0) return;
+    if (game_store_save(s_ui.game, s_file)) {
+        lv_label_set_text_fmt(s_ui.saved, "Saved as %s", s_file);
+        lv_obj_set_style_text_color(s_ui.saved, lv_color_hex(PANEL_MUTED), 0);
+    } else {
+        lv_label_set_text(s_ui.saved, "Could not save the game");
+        lv_obj_set_style_text_color(s_ui.saved, lv_color_hex(ERROR_RED), 0);
+    }
+}
+
 static void on_move(board_view_t *bv, const char *san, void *user)
 {
     (void)bv; (void)san; (void)user;
     update_panel();
+    if (cc_status(s_ui.game) != CC_ONGOING) save_game();
 }
 
 static void start_new_game(void)
 {
+    save_game();
+    s_file[0] = '\0';
     cc_reset(s_ui.game);
     board_view_refresh(s_ui.board);
     update_panel();
@@ -146,7 +167,7 @@ static void new_game_clicked(lv_event_t *e)
     lv_obj_set_width(mb, 560);
     lv_obj_t *title = lv_msgbox_add_title(mb, "New game?");
     lv_obj_set_style_text_color(title, lv_color_hex(PANEL_TEXT), 0);
-    lv_msgbox_add_text(mb, "The current game will be lost.");
+    lv_msgbox_add_text(mb, "This game will be saved and a new one started.");
     lv_obj_t *no = lv_msgbox_add_footer_button(mb, "Cancel");
     lv_obj_t *yes = lv_msgbox_add_footer_button(mb, "New game");
     lv_obj_t *footer = lv_msgbox_get_footer(mb);
@@ -260,6 +281,10 @@ void app_ui_create(const char *platform_name)
     s_ui.undo = panel_button(buttons, LV_SYMBOL_LEFT " Undo", undo_clicked);
     s_ui.flip = panel_button(buttons, LV_SYMBOL_REFRESH " Flip", flip_clicked);
 
+    s_ui.saved = panel_label(panel, FONT, PANEL_MUTED);
+    lv_label_set_long_mode(s_ui.saved, LV_LABEL_LONG_DOT);
+    lv_label_set_text(s_ui.saved, "");
+
     s_net_status = panel_label(panel, FONT, PANEL_MUTED);
     lv_label_set_text_fmt(s_net_status, "%s\nNetwork: checking...", platform_name);
 
@@ -270,5 +295,5 @@ void app_ui_set_status(const char *text, bool ok)
 {
     if (!s_net_status) return;
     lv_label_set_text(s_net_status, text);
-    lv_obj_set_style_text_color(s_net_status, lv_color_hex(ok ? 0x629924 : 0xCC3333), 0);
+    lv_obj_set_style_text_color(s_net_status, lv_color_hex(ok ? 0x629924 : ERROR_RED), 0);
 }

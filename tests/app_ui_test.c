@@ -1,8 +1,11 @@
 // Headless test of the hot-seat screen (src/ui/app_ui.c): moves are played by
-// tapping the board, the panel buttons are tapped like a finger would.
+// tapping the board, the panel buttons are tapped like a finger would. Saved
+// games go to a temporary TAB5_DATA_DIR and are read back.
 // With APP_UI_TEST_SHOTS=<dir>, also writes PPM screenshots for review.
 #include "app_ui.h"
 #include "app_ui_internal.h"
+#include "games/game_store.h"
+#include "hal/storage.h"
 #include "lv_test_harness.h"
 #include <string.h>
 
@@ -44,6 +47,23 @@ static bool cell_is(int row, int col, const char *text)
 
 #define shot(name) shot("APP_UI_TEST_SHOTS", name)
 
+/* Contents of a saved game, "" if missing. */
+static const char *saved(const char *name)
+{
+    static char buf[4096];
+    char path[512];
+    game_store_path(name, path, sizeof(path));
+    buf[0] = '\0';
+    FILE *f = fopen(path, "r");
+    if (f) {
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        buf[n] = '\0';
+        fclose(f);
+    }
+    return buf;
+}
+static bool saved_label_is(const char *text) { return strcmp(lv_label_get_text(ui->saved), text) == 0; }
+
 static void test_start(void)
 {
     CHECK(strcmp(status(), "White to move") == 0);
@@ -80,6 +100,10 @@ static void test_checkmate(void)
     CHECK(cc_status(ui->game) == CC_CHECKMATE);
     CHECK(strcmp(status(), "Checkmate: Black wins\n0-1") == 0);
     CHECK(cell_is(1, 2, "Qh4#"));
+    CHECK(strcmp(app_ui_game_file(), "game-0001.pgn") == 0);   /* saved at game over */
+    CHECK(strstr(saved("game-0001.pgn"), "[Result \"0-1\"]") != NULL);
+    CHECK(strstr(saved("game-0001.pgn"), "\n1. f3 e5 2. g4 Qh4# 0-1\n") != NULL);
+    CHECK(saved_label_is("Saved as game-0001.pgn"));
     shot("02_checkmate");
 
     tap_point(centre_of("a2"));                         /* board is locked */
@@ -90,6 +114,7 @@ static void test_checkmate(void)
     play("d8g5");
     CHECK(cell_is(1, 2, "Qg5"));
     CHECK(strcmp(status(), "White to move") == 0);
+    CHECK(strcmp(app_ui_game_file(), "game-0001.pgn") == 0);   /* same game, same file */
 }
 
 static void test_new_game_confirm(void)
@@ -115,6 +140,11 @@ static void test_new_game_confirm(void)
     CHECK(ui->confirm == NULL);
     CHECK(cc_ply_count(ui->game) == 0 && rows() == 0);
     CHECK(strcmp(status(), "White to move") == 0);
+    /* The game went on after the undo: its file now holds the unfinished game. */
+    CHECK(strstr(saved("game-0001.pgn"), "\n1. f3 e5 2. g4 Qg5 *\n") != NULL);
+    CHECK(strstr(saved("game-0001.pgn"), "[Result \"*\"]") != NULL);
+    CHECK(app_ui_game_file()[0] == '\0');
+    CHECK(saved_label_is("Saved as game-0001.pgn"));
 }
 
 static void test_draw_then_new_game(void)
@@ -123,6 +153,8 @@ static void test_draw_then_new_game(void)
     CHECK(cc_status(ui->game) == CC_THREEFOLD);
     CHECK(strcmp(status(), "Draw: threefold repetition\n1/2-1/2") == 0);
     CHECK(rows() == 4 && cell_is(3, 0, "4.") && cell_is(3, 2, "Ng8"));
+    CHECK(strcmp(app_ui_game_file(), "game-0002.pgn") == 0);
+    CHECK(strstr(saved("game-0002.pgn"), "4. Ng1 Ng8 1/2-1/2\n") != NULL);
     shot("04_draw");
 
     tap_obj(ui->new_game);                              /* game over: no question */
@@ -150,6 +182,11 @@ static void test_long_game_scrolls(void)
 
 int main(void)
 {
+    char dir[] = "/tmp/app_ui_test.XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    setenv("TAB5_DATA_DIR", dir, 1);
+    CHECK(hal_storage_init());
+
     harness_init();
     app_ui_create("Test");
     ui = app_ui_handles();
@@ -161,6 +198,10 @@ int main(void)
     test_new_game_confirm();
     test_draw_then_new_game();
     test_long_game_scrolls();
+
+    char cmd[600];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
+    if (system(cmd) != 0) printf("could not remove %s\n", dir);
 
     if (g_failures) {
         printf("%d check(s) FAILED\n", g_failures);

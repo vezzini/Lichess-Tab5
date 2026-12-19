@@ -1,5 +1,6 @@
 #include "hal/display_input.h"
 #include "hal/platform.h"
+#include "hal/storage.h"
 #include "net/net_check.h"
 #include "app_ui.h"
 #include "lvgl.h"
@@ -56,6 +57,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "display init failed (is WAYLAND_DISPLAY/DISPLAY set?)\n");
         return 1;
     }
+    if (hal_storage_init()) printf("saved games: %s/games\n", hal_storage_files_root());
     app_ui_create(hal_platform_name());
 
     pthread_t net;

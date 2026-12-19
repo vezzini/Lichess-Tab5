@@ -36,12 +36,21 @@ target_compile_definitions(board_view PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(board_view PRIVATE -Wall -Wextra)
 target_link_libraries(board_view PUBLIC chess_core lvgl)
 
+# Saved games (PGN files) over the storage HAL; the sim's HAL keeps files in a directory.
+add_library(hal_storage_sim STATIC hal_storage_sim.c)
+target_include_directories(hal_storage_sim PUBLIC ${SHARED})
+target_compile_options(hal_storage_sim PRIVATE -Wall -Wextra)
+add_library(game_store STATIC ${SHARED}/games/game_store.c)
+target_include_directories(game_store PUBLIC ${SHARED})
+target_compile_options(game_store PRIVATE -Wall -Wextra)
+target_link_libraries(game_store PUBLIC chess_core hal_storage_sim)
+
 # The screen (board + side panel), shared with the firmware.
 add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
 target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
 target_compile_definitions(app_ui PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(app_ui PRIVATE -Wall -Wextra)
-target_link_libraries(app_ui PUBLIC board_view chess_core lvgl)
+target_link_libraries(app_ui PUBLIC board_view game_store chess_core lvgl)
 
 add_executable(lichess_tab5_sim
     main.c
@@ -71,3 +80,8 @@ add_executable(app_ui_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/app_ui_test.c)
 target_compile_options(app_ui_test PRIVATE -Wall -Wextra)
 target_link_libraries(app_ui_test PRIVATE app_ui lvgl m pthread)
 add_test(NAME app_ui COMMAND app_ui_test)
+
+add_executable(game_store_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/game_store_test.c)
+target_compile_options(game_store_test PRIVATE -Wall -Wextra)
+target_link_libraries(game_store_test PRIVATE game_store)
+add_test(NAME game_store COMMAND game_store_test)

@@ -1,6 +1,7 @@
 #include "esp_log.h"
 #include "hal/display_input.h"
 #include "hal/platform.h"
+#include "hal/storage.h"
 #include "net/net_check.h"
 #include "app_ui.h"
 #include "sdkconfig.h"
@@ -13,6 +14,7 @@ void app_main(void)
     if (!hal_display_init()) {
         return;
     }
+    if (!hal_storage_init()) ESP_LOGE(TAG, "no file system: games will not be saved");
     hal_display_lock(0);
     app_ui_create(hal_platform_name());
     hal_display_unlock();

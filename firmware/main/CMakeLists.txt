@@ -8,10 +8,12 @@ idf_component_register(
         "hal_display_esp.c"
         "hal_platform_esp.c"
         "hal_http_esp.c"
+        "hal_storage_esp.c"
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"
         "${SHARED}/chess_core/chess_core.cpp"
         "${SHARED}/board_view/board_view.c"
+        "${SHARED}/games/game_store.c"
         ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )

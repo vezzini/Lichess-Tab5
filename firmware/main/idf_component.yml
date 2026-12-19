@@ -6,3 +6,4 @@ dependencies:
   # Tab5 demo, whose C6 firmware is ESP-Hosted 2.12.12 (host and slave should match).
   espressif/esp_hosted: "2.12.12"
   espressif/esp_wifi_remote: "1.6.4"
+  joltwallet/littlefs: "^1.20.0"     # saved games (PGN) on the "storage" partition

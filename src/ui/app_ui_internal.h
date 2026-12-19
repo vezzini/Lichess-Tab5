@@ -13,10 +13,14 @@ typedef struct {
     lv_obj_t *new_game;
     lv_obj_t *undo;
     lv_obj_t *flip;
+    lv_obj_t *saved;         /* "Saved as game-0001.pgn" */
     lv_obj_t *confirm;       /* the "new game?" message box while it is open, else NULL */
 } app_ui_handles_t;
 
 const app_ui_handles_t *app_ui_handles(void);
+
+/* File name of the current game ("" until it is first saved). */
+const char *app_ui_game_file(void);
 
 /* Text of a move-list cell: row 0.., col 0 = number, 1 = white, 2 = black. */
 const char *app_ui_move_cell(int row, int col);
