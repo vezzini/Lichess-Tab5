@@ -36,18 +36,24 @@ target_compile_definitions(board_view PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(board_view PRIVATE -Wall -Wextra)
 target_link_libraries(board_view PUBLIC chess_core lvgl)
 
+# The screen (board + side panel), shared with the firmware.
+add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
+target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
+target_compile_definitions(app_ui PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
+target_compile_options(app_ui PRIVATE -Wall -Wextra)
+target_link_libraries(app_ui PUBLIC board_view chess_core lvgl)
+
 add_executable(lichess_tab5_sim
     main.c
     hal_display_sdl.c
     hal_platform_sim.c
     hal_http_curl.c
-    ${SHARED}/ui/app_ui.c
     ${SHARED}/net/net_check.c
 )
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
 # Generated LVGL image sources include "lvgl.h" only with this defined.
 target_compile_definitions(lichess_tab5_sim PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
-target_link_libraries(lichess_tab5_sim PRIVATE board_view chess_core lvgl CURL::libcurl m pthread)
+target_link_libraries(lichess_tab5_sim PRIVATE app_ui board_view chess_core lvgl CURL::libcurl m pthread)
 
 # Unit tests for shared code: ctest --test-dir sim/build
 enable_testing()
@@ -60,3 +66,8 @@ add_executable(board_view_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/board_view_t
 target_compile_options(board_view_test PRIVATE -Wall -Wextra)
 target_link_libraries(board_view_test PRIVATE board_view lvgl m pthread)
 add_test(NAME board_view COMMAND board_view_test)
+
+add_executable(app_ui_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/app_ui_test.c)
+target_compile_options(app_ui_test PRIVATE -Wall -Wextra)
+target_link_libraries(app_ui_test PRIVATE app_ui lvgl m pthread)
+add_test(NAME app_ui COMMAND app_ui_test)

@@ -3,42 +3,8 @@
 // clicked). With BOARD_TEST_SHOTS=<dir>, also writes PPM screenshots for review.
 #include "board_view/board_view.h"
 #include "chess_core/chess_core.h"
-#include "lvgl.h"
-#include <stdio.h>
-#include <stdlib.h>
+#include "lv_test_harness.h"
 #include <string.h>
-
-static int g_failures;
-#define CHECK(cond) do { if (!(cond)) { \
-    printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); g_failures++; } } while (0)
-
-/* ---- fake clock, display and finger ------------------------------------- */
-
-static uint32_t g_ms;
-static uint32_t tick_cb(void) { return g_ms; }
-
-static lv_point_t g_pt;
-static bool g_pressed;
-static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
-{
-    (void)indev;
-    data->point = g_pt;
-    data->state = g_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-}
-
-static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
-{
-    (void)area; (void)px;
-    lv_display_flush_ready(disp);
-}
-
-static void run(int ms)
-{
-    for (int t = 0; t < ms; t += 10) {
-        g_ms += 10;
-        lv_timer_handler();
-    }
-}
 
 static board_view_t *g_bv;
 static cc_game_t *g_game;
@@ -64,32 +30,8 @@ static lv_point_t centre_of(int square)
     return p;
 }
 
-static void tap_point(lv_point_t p)
-{
-    g_pt = p;
-    run(50);
-    g_pressed = true;
-    run(80);
-    g_pressed = false;
-    run(80);
-}
 static void tap(const char *s) { tap_point(centre_of(sq(s))); }
-
-static void drag(const char *from, const char *to)
-{
-    lv_point_t a = centre_of(sq(from)), b = centre_of(sq(to));
-    g_pt = a;
-    run(50);
-    g_pressed = true;
-    run(60);
-    for (int i = 1; i <= 6; i++) {
-        g_pt.x = a.x + (b.x - a.x) * i / 6;
-        g_pt.y = a.y + (b.y - a.y) * i / 6;
-        run(40);
-    }
-    g_pressed = false;
-    run(80);
-}
+static void drag(const char *from, const char *to) { drag_points(centre_of(sq(from)), centre_of(sq(to))); }
 
 static void set_position(const char *fen)
 {
@@ -105,30 +47,8 @@ static void play_uci(const char *const *moves, int n)
     run(30);
 }
 
-/* ---- screenshots -------------------------------------------------------- */
-
-static void shot(const char *name)
-{
-    const char *dir = getenv("BOARD_TEST_SHOTS");
-    if (!dir) return;
-    lv_draw_buf_t *buf = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB888);
-    if (!buf) return;
-    char path[512];
-    snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);
-    FILE *f = fopen(path, "wb");
-    if (f) {
-        fprintf(f, "P6\n%u %u\n255\n", (unsigned)buf->header.w, (unsigned)buf->header.h);
-        for (uint32_t y = 0; y < buf->header.h; y++) {
-            const uint8_t *row = buf->data + y * buf->header.stride;
-            for (uint32_t x = 0; x < buf->header.w; x++) {
-                const uint8_t px[3] = { row[x * 3 + 2], row[x * 3 + 1], row[x * 3] };
-                fwrite(px, 1, 3, f);
-            }
-        }
-        fclose(f);
-    }
-    lv_draw_buf_destroy(buf);
-}
+/* With BOARD_TEST_SHOTS=<dir>, screenshots for review. */
+#define shot(name) shot("BOARD_TEST_SHOTS", name)
 
 /* ---- tests -------------------------------------------------------------- */
 
@@ -263,17 +183,7 @@ static void test_flip_and_disable(void)
 
 int main(void)
 {
-    lv_init();
-    lv_tick_set_cb(tick_cb);
-
-    lv_display_t *disp = lv_display_create(1280, 720);
-    static uint8_t buf[1280 * 72 * 2];
-    lv_display_set_buffers(disp, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
-    lv_display_set_flush_cb(disp, flush_cb);
-
-    lv_indev_t *indev = lv_indev_create();
-    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(indev, read_cb);
+    harness_init();
 
     lv_obj_t *scr = lv_screen_active();
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);

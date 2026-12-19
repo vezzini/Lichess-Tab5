@@ -53,4 +53,9 @@ CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_USE_LOG=y
+CONFIG_LV_LOG_PRINTF=y
+# LVGL allocates from the ESP-IDF heap (internal RAM, PSRAM for large blocks),
+# like the simulator. The builtin 64 KB pool runs out with the board, the move
+# list and a message box, and LVGL then hangs in its malloc assert.
+CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_PERF_MONITOR=n
