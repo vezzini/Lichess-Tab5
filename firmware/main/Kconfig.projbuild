@@ -11,4 +11,13 @@ menu "Lichess-Tab5"
         string "Wi-Fi password"
         default ""
 
+    config TAB5_LICHESS_TOKEN
+        string "lichess API token"
+        default ""
+        help
+            Personal API token with the scopes board:play and challenge:write
+            (lichess.org/account/oauth/token). Like the Wi-Fi password it lands
+            in firmware/sdkconfig, which git ignores, and in the firmware image
+            in plain text. Encrypted storage comes with M6.
+
 endmenu

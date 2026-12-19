@@ -1,6 +1,7 @@
 #include "net/net_check.h"
 #include "hal/http_client.h"
 #include "hal/platform.h"
+#include "lichess/lichess.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,16 +25,29 @@ bool net_check_run(const char *ssid, const char *password, char *summary, size_t
     unsigned ms = (unsigned)(hal_time_ms() - t0);
 
     if (status < 0) {
-        snprintf(summary, len, "Wi-Fi OK\nlichess.org: connection failed (%d)", status);
+        snprintf(summary, len, "lichess.org: connection failed (%d)", status);
         return false;
     }
     /* Raw reply goes to the console only: /api/status is lichess's legacy mobile-app
      * endpoint and always says "mustUpgrade": true, which is irrelevant here. */
     printf("net_check: GET %s -> HTTP %d in %u ms: %s\n", NET_CHECK_URL, status, ms, body);
     if (status == 200) {
-        snprintf(summary, len, "Wi-Fi OK\nlichess.org reachable: HTTPS OK in %u ms", ms);
+        snprintf(summary, len, "lichess.org reachable (%u ms)", ms);
         return true;
     }
-    snprintf(summary, len, "Wi-Fi OK\nlichess.org: unexpected HTTP %d", status);
+    snprintf(summary, len, "lichess.org: unexpected HTTP %d", status);
     return false;
+}
+
+bool net_check_sign_in(char *summary, size_t len)
+{
+    lichess_account_t acc;
+    char line[96];
+    bool ok = lichess_sign_in(&acc, line, sizeof(line));
+    if (ok) snprintf(line, sizeof(line), "Signed in as %s", acc.username);
+    if (line[0] >= 'a' && line[0] <= 'z') line[0] = (char)(line[0] - 'a' + 'A');   /* starts a line */
+    printf("net_check: lichess sign-in: %s\n", line);
+    size_t used = strlen(summary);
+    if (used < len) snprintf(summary + used, len - used, "\n%s", line);
+    return ok;
 }

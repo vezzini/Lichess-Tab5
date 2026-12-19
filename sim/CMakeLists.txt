@@ -23,6 +23,16 @@ target_link_libraries(lvgl PUBLIC ${SDL2_LIBRARIES})
 
 set(SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 
+# cJSON for the lichess client; the firmware uses ESP-IDF's json component (cJSON too).
+FetchContent_Declare(cjson
+    GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+    GIT_TAG v1.7.18
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR do-not-build)   # only fetch: cJSON.c is compiled below
+FetchContent_MakeAvailable(cjson)
+add_library(cjson STATIC ${cjson_SOURCE_DIR}/cJSON.c)
+target_include_directories(cjson PUBLIC ${cjson_SOURCE_DIR})
+
 # Chess rules (C API over the vendored chess-library header), shared with the firmware.
 add_library(chess_core STATIC ${SHARED}/chess_core/chess_core.cpp)
 target_include_directories(chess_core PUBLIC ${SHARED})
@@ -55,6 +65,13 @@ target_include_directories(engine PUBLIC ${SHARED})
 target_compile_options(engine PRIVATE -Wall -Wextra)
 target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
 
+# lichess.org API client over the HTTP HAL. The library leaves the HAL open:
+# the app links the libcurl one, the tests a fake (tests/fake_http.c).
+add_library(lichess STATIC ${SHARED}/lichess/lichess.c)
+target_include_directories(lichess PUBLIC ${SHARED})
+target_compile_options(lichess PRIVATE -Wall -Wextra)
+target_link_libraries(lichess PUBLIC cjson)
+
 # The screen (board + side panel), shared with the firmware.
 add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
 target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
@@ -71,7 +88,7 @@ add_executable(lichess_tab5_sim
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
 # Generated LVGL image sources include "lvgl.h" only with this defined.
 target_compile_definitions(lichess_tab5_sim PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
-target_link_libraries(lichess_tab5_sim PRIVATE app_ui hal_http_sim board_view chess_core lvgl CURL::libcurl m pthread)
+target_link_libraries(lichess_tab5_sim PRIVATE app_ui lichess hal_http_sim board_view chess_core lvgl CURL::libcurl m pthread)
 
 # Unit tests for shared code: ctest --test-dir sim/build
 enable_testing()
@@ -99,3 +116,10 @@ add_executable(engine_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/engine_test.c)
 target_compile_options(engine_test PRIVATE -Wall -Wextra)
 target_link_libraries(engine_test PRIVATE engine)
 add_test(NAME engine COMMAND engine_test)
+
+add_executable(lichess_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/lichess_test.c
+                            ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c)
+target_include_directories(lichess_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(lichess_test PRIVATE -Wall -Wextra)
+target_link_libraries(lichess_test PRIVATE lichess)
+add_test(NAME lichess COMMAND lichess_test)

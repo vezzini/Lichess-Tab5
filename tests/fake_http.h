@@ -1,0 +1,24 @@
+// A scripted hal/http_client.h for tests: replies are queued in advance and
+// each request is recorded, so a client can be tested without the network.
+#pragma once
+#include <stdbool.h>
+
+#define FAKE_HTTP_MAX 16
+
+typedef struct {
+    char method[8];
+    char url[512];
+    char bearer[160];          /* "" if none */
+    char content_type[64];
+    char body[512];
+} fake_http_request_t;
+
+/** Queue a reply: HTTP `status` (negative: transport error) and its body. */
+void fake_http_reply(int status, const char *body);
+
+/** Forget queued replies and recorded requests. */
+void fake_http_reset(void);
+
+/** Requests made since the last reset, oldest first. */
+int fake_http_count(void);
+const fake_http_request_t *fake_http_request(int i);

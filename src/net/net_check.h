@@ -14,6 +14,10 @@ extern "C" {
  *  `ssid` may be NULL or empty on platforms that are always online (sim). */
 bool net_check_run(const char *ssid, const char *password, char *summary, size_t len);
 
+/** Blocking. Sign in to lichess with the token (lichess/lichess.h) and append
+ *  a line to `summary`: "Signed in as <name>", or why not. True if signed in. */
+bool net_check_sign_in(char *summary, size_t len);
+
 #ifdef __cplusplus
 }
 #endif

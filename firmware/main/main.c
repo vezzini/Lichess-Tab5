@@ -3,6 +3,7 @@
 #include "hal/platform.h"
 #include "hal/storage.h"
 #include "net/net_check.h"
+#include "lichess/lichess.h"
 #include "app_ui.h"
 #include "sdkconfig.h"
 
@@ -19,10 +20,12 @@ void app_main(void)
     app_ui_create(hal_platform_name());
     hal_display_unlock();
 
-    /* M0: join Wi-Fi through the C6 and make one HTTPS request to lichess.org. */
+    /* Join Wi-Fi through the C6, check lichess.org, then sign in with the token. */
     char summary[256];
+    lichess_set_token(CONFIG_TAB5_LICHESS_TOKEN);
     bool ok = net_check_run(CONFIG_TAB5_WIFI_SSID, CONFIG_TAB5_WIFI_PASSWORD,
                             summary, sizeof(summary));
+    if (ok) ok = net_check_sign_in(summary, sizeof(summary));
     if (ok) ESP_LOGI(TAG, "net check OK: %s", summary);
     else    ESP_LOGE(TAG, "net check FAILED: %s", summary);
 

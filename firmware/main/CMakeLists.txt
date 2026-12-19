@@ -16,6 +16,7 @@ idf_component_register(
         "${SHARED}/games/game_store.c"
         "${SHARED}/engine/engine.c"
         "${SHARED}/engine/engine_job.c"
+        "${SHARED}/lichess/lichess.c"
         ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )

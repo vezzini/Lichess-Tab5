@@ -4,6 +4,7 @@
 #include "net/net_check.h"
 #include "app_ui.h"
 #include "engine/engine.h"
+#include "lichess/lichess.h"
 #include "lvgl.h"
 #include <SDL2/SDL.h>
 #include <curl/curl.h>
@@ -23,6 +24,7 @@ static void *net_thread(void *arg)
 {
     (void)arg;
     s_net_ok = net_check_run(NULL, NULL, s_net_summary, sizeof(s_net_summary));
+    if (s_net_ok) s_net_ok = net_check_sign_in(s_net_summary, sizeof(s_net_summary));
     printf("net check: %s\n%s\n", s_net_ok ? "OK" : "FAILED", s_net_summary);
     fflush(stdout);
     atomic_store(&s_net_done, true);
@@ -51,6 +53,20 @@ static void save_screenshot(const char *path)
     lv_draw_buf_destroy(buf);
 }
 
+/* The lichess token: $LICHESS_TOKEN, else the first line of <files root>/token
+ * (~/.tab5chess/token). Never printed. */
+static void load_lichess_token(void)
+{
+    const char *env = getenv("LICHESS_TOKEN");
+    if (env && *env) { lichess_set_token(env); return; }
+    char path[600], line[200] = "";
+    snprintf(path, sizeof(path), "%s/token", hal_storage_files_root());
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (fgets(line, sizeof(line), f)) lichess_set_token(line);
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -60,6 +76,7 @@ int main(int argc, char **argv)
         return 1;
     }
     if (hal_storage_init()) printf("saved games: %s/games\n", hal_storage_files_root());
+    load_lichess_token();
     app_ui_create(hal_platform_name());
     /* SIM_ENGINE=random: play the computer offline (random legal moves). */
     const char *engine = getenv("SIM_ENGINE");
