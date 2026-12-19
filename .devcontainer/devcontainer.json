@@ -18,6 +18,8 @@
     "vscode": {
       "extensions": [
         "espressif.esp-idf-extension",
+        "eclipse-cdt.cdt-gdb-vscode",      // "gdbtarget" debugger for the Tab5 launch config
+        "ms-vscode.cpptools",              // "cppdbg" debugger for the simulator launch config
         "llvm-vs-code-extensions.vscode-clangd",
         "ms-vscode.cmake-tools"
       ],
@@ -26,6 +28,7 @@
         "idf.toolsPath": "/opt/esp",
         "idf.gitPath": "/usr/bin/git",
         "idf.port": "/dev/tab5",
+        "idf.openOcdConfigs": ["board/esp32p4-builtin.cfg"],
         "idf.flashType": "UART",
         "cmake.sourceDirectory": "${workspaceFolder}/sim",
         "cmake.buildDirectory": "${workspaceFolder}/sim/build",

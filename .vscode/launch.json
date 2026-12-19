@@ -11,11 +11,21 @@
       "preLaunchTask": "sim: build"
     },
     {
-      "name": "Tab5 (OpenOCD, USB-JTAG; start OpenOCD from the ESP-IDF extension first)",
+      // Starts OpenOCD on the Tab5's built-in USB-JTAG (task "openocd: tab5"),
+      // resets the chip and stops at app_main. Flash the firmware first.
+      "name": "Tab5: debug from reset to app_main (OpenOCD, USB-JTAG)",
       "type": "gdbtarget",
       "request": "attach",
       "program": "${workspaceFolder}/firmware/build/lichess_tab5.elf",
-      "initCommands": ["set remotetimeout 20", "target extended-remote :3333", "mon reset halt", "maintenance flush register-cache", "thb app_main"]
+      "gdb": "riscv32-esp-elf-gdb",
+      "target": { "port": "3333" },
+      "initCommands": [
+        "set remotetimeout 20",
+        "monitor reset halt",
+        "maintenance flush register-cache",
+        "thb app_main"
+      ],
+      "preLaunchTask": "openocd: tab5"
     }
   ]
 }

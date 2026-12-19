@@ -46,6 +46,18 @@ idf.py -C firmware build
 idf.py -C firmware -p /dev/tab5 flash monitor
 ```
 
+### Debugging on the Tab5
+
+The P4's USB port is also a JTAG probe, so no extra hardware is needed. Flash the firmware, then in VS Code run **Tab5: debug from reset to app_main**: it starts OpenOCD (task `openocd: tab5`), resets the chip and stops in `app_main`. From a terminal:
+
+```sh
+openocd -f board/esp32p4-builtin.cfg &
+riscv32-esp-elf-gdb -ex "target extended-remote :3333" -ex "mon reset halt" \
+    -ex "maintenance flush register-cache" -ex "thb app_main" -ex c firmware/build/lichess_tab5.elf
+```
+
+Close the serial monitor first only if you flash; OpenOCD and the monitor use different USB interfaces.
+
 ### Wi-Fi credentials (firmware)
 
 On start-up the firmware joins Wi-Fi through the ESP32-C6 and requests `https://lichess.org/api/status`; the result appears in the side panel and the serial log. Set the network once:
@@ -76,7 +88,7 @@ The BSP covers both panel/touch variants (ILI9881C + GT911 and ST7123). `sdkconf
 - [x] Display, touch and landscape orientation on the device (board v3: ST7121 panel, ST712x touch)
 - [x] Wi-Fi via the ESP32-C6 (esp_wifi_remote / esp-hosted), HTTPS GET `https://lichess.org/api/status`: HTTP 200 on the device (~1.1 s) and in the simulator
 - [x] C6 upgraded from ESP-Hosted 1.4.1 to 2.12.12 over SDIO with [tools/c6-ota](tools/c6-ota/README.md); version warning gone
-- [ ] OpenOCD breakpoint in `app_main`
+- [x] OpenOCD over the built-in USB-JTAG: hardware breakpoint hit in `app_main`, FreeRTOS tasks visible
 
 See [docs/implementation-plan.md](docs/implementation-plan.md) for the full plan and milestones.
 
