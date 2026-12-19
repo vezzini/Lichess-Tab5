@@ -1,5 +1,6 @@
 # Shared, platform-independent code lives in ../../src (see plan 3a).
 set(SHARED ${CMAKE_CURRENT_LIST_DIR}/../../src)
+file(GLOB PIECE_IMAGES ${SHARED}/board_view/pieces/*.c)
 
 idf_component_register(
     SRCS
@@ -10,5 +11,9 @@ idf_component_register(
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"
         "${SHARED}/chess_core/chess_core.cpp"
+        ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )
+
+# Generated LVGL image sources (src/board_view/pieces) include "lvgl.h" only with this defined.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)

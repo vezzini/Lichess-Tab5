@@ -26,6 +26,28 @@ static void *net_thread(void *arg)
     return NULL;
 }
 
+/* SIM_SCREENSHOT=<file.ppm>: save the screen (binary PPM) before a SIM_EXIT_AFTER_MS exit. */
+static void save_screenshot(const char *path)
+{
+    lv_draw_buf_t *buf = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB888);
+    if (!buf) { fprintf(stderr, "screenshot: snapshot failed\n"); return; }
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        uint32_t w = buf->header.w, h = buf->header.h;
+        fprintf(f, "P6\n%u %u\n255\n", (unsigned)w, (unsigned)h);
+        for (uint32_t y = 0; y < h; y++) {
+            const uint8_t *row = buf->data + y * buf->header.stride;
+            for (uint32_t x = 0; x < w; x++) {            /* LVGL RGB888 is stored B, G, R */
+                const uint8_t px[3] = { row[x * 3 + 2], row[x * 3 + 1], row[x * 3] };
+                fwrite(px, 1, 3, f);
+            }
+        }
+        fclose(f);
+        printf("screenshot: %s (%ux%u)\n", path, (unsigned)w, (unsigned)h);
+    }
+    lv_draw_buf_destroy(buf);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -50,7 +72,11 @@ int main(int argc, char **argv)
             net_shown = true;
         }
         uint32_t idle = lv_timer_handler();
-        if (deadline && SDL_GetTicks() >= deadline) break;
+        if (deadline && SDL_GetTicks() >= deadline) {
+            const char *shot = getenv("SIM_SCREENSHOT");
+            if (shot) save_screenshot(shot);
+            break;
+        }
         SDL_Delay(idle < 1 ? 1 : (idle > 16 ? 16 : idle));
     }
     return 0;

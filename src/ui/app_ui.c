@@ -1,5 +1,7 @@
 #include "app_ui.h"
 #include "lvgl.h"
+#include "board_view/pieces.h"
+#include "chess_core/chess_core.h"
 
 #define BOARD_PX 720
 #define SQ_PX (BOARD_PX / 8)
@@ -10,6 +12,7 @@
 
 static lv_obj_t *s_selected;
 static lv_obj_t *s_status;
+static cc_game_t *s_game;
 
 static void square_clicked(lv_event_t *e)
 {
@@ -22,6 +25,7 @@ static void square_clicked(lv_event_t *e)
 void app_ui_create(const char *platform_name)
 {
     lv_obj_t *scr = lv_screen_active();
+    if (!s_game) s_game = cc_new();
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x161512), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -43,6 +47,15 @@ void app_ui_create(const char *platform_name)
             lv_obj_set_style_bg_opa(sq, LV_OPA_COVER, 0);
             lv_obj_add_flag(sq, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_event_cb(sq, square_clicked, LV_EVENT_CLICKED, NULL);
+
+            /* Start position (row 0 is rank 8). Full board_view comes next in M1. */
+            cc_piece_t pc = cc_piece_at(s_game, CC_SQ(f, 7 - r));
+            if (pc != CC_EMPTY) {
+                lv_obj_t *img = lv_image_create(sq);
+                lv_image_set_src(img, board_pieces_cburnett[pc]);
+                lv_obj_center(img);
+                lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+            }
         }
     }
 

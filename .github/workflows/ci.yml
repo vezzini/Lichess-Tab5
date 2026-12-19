@@ -37,7 +37,15 @@ jobs:
             cmake -S sim -B sim/build -G Ninja &&
             cmake --build sim/build &&
             ctest --test-dir sim/build --output-on-failure &&
-            SDL_VIDEODRIVER=dummy SIM_EXIT_AFTER_MS=1000 ./sim/build/lichess_tab5_sim'
+            SDL_VIDEODRIVER=dummy SIM_EXIT_AFTER_MS=3000 SIM_SCREENSHOT=sim/build/screenshot.ppm ./sim/build/lichess_tab5_sim &&
+            /usr/bin/python3 tools/ppm2png.py sim/build/screenshot.ppm sim/build/screenshot.png'
+
+      - name: Upload simulator screenshot
+        if: matrix.target == 'sim'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-screenshot
+          path: sim/build/screenshot.png
 
       - name: Upload firmware binaries
         if: matrix.target == 'firmware'

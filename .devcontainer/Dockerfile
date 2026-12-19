@@ -13,3 +13,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Make `idf.py` available in every interactive shell (the image's entrypoint
 # already does this for non-interactive commands).
 RUN echo 'source /opt/esp/idf/export.sh > /dev/null 2>&1' >> /root/.bashrc
+
+# Asset generation (tools/gen_pieces.sh): SVG rasteriser and pypng for LVGL's LVGLImage.py.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      librsvg2-bin python3-png python3-lz4 \
+    && rm -rf /var/lib/apt/lists/*

@@ -16,6 +16,8 @@ CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# chess_core's ~840 KB of attack tables go to PSRAM (EXT_RAM_BSS_ATTR in chess_core.cpp).
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # --- C++ ------------------------------------------------------------------
 # chess-library (src/chess_core) contains `throw`, which does not compile with

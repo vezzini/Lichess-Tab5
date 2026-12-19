@@ -31,6 +31,12 @@ VERSION: 0.9.12
 #ifndef CHESS_HPP
 #define CHESS_HPP
 
+/* Lichess-Tab5 patch (see README.md): lets the embedder place the large
+ * attack tables in a different memory section (e.g. PSRAM on ESP32-P4). */
+#ifndef CHESS_LIB_LARGE_TABLE
+#define CHESS_LIB_LARGE_TABLE
+#endif
+
 
 #include <functional>
 #include <utility>
@@ -1094,8 +1100,8 @@ class attacks {
         0xa010109502200ULL,    0x4a02012000ULL,       0x500201010098b028ULL, 0x8040002811040900ULL,
         0x28000010020204ULL,   0x6000020202d0240ULL,  0x8918844842082200ULL, 0x4010011029020020ULL};
 
-    static inline Bitboard RookAttacks[0x19000]  = {};
-    static inline Bitboard BishopAttacks[0x1480] = {};
+    static inline CHESS_LIB_LARGE_TABLE Bitboard RookAttacks[0x19000]  = {};
+    static inline CHESS_LIB_LARGE_TABLE Bitboard BishopAttacks[0x1480] = {};
 
     static inline Magic RookTable[64]   = {};
     static inline Magic BishopTable[64] = {};

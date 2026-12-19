@@ -94,5 +94,6 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the full plan
 
 ## Credits
 
-- Piece set *cburnett* by Colin M.L. Burnett, CC BY-SA 3.0.
+- Piece set *cburnett* by Colin M.L. Burnett, from Wikimedia Commons, used under its 3-clause BSD licence option ([licence](assets/pieces/cburnett/LICENSE)).
+- Chess rules: [chess-library](https://github.com/Disservin/chess-library) by disservin, MIT ([licence](src/chess_core/third_party/chess-library/LICENSE)).
 - Board colours and layout inspired by lichess.org (AGPL-3.0 project; no lichess code is included).

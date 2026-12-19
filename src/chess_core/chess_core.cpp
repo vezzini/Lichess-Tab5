@@ -7,6 +7,13 @@
 #include <string>
 #include <vector>
 
+#if defined(ESP_PLATFORM)
+/* RookAttacks + BishopAttacks are ~840 KB of zero-initialised tables: far more
+ * than the P4's internal RAM. Put them in PSRAM (needs
+ * CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y). */
+#include "esp_attr.h"
+#define CHESS_LIB_LARGE_TABLE EXT_RAM_BSS_ATTR
+#endif
 #include "third_party/chess-library/chess.hpp"
 
 using namespace chess;

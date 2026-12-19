@@ -28,6 +28,8 @@ add_library(chess_core STATIC ${SHARED}/chess_core/chess_core.cpp)
 target_include_directories(chess_core PUBLIC ${SHARED})
 target_compile_options(chess_core PRIVATE -Wall -Wextra)
 
+file(GLOB PIECE_IMAGES ${SHARED}/board_view/pieces/*.c)
+
 add_executable(lichess_tab5_sim
     main.c
     hal_display_sdl.c
@@ -35,8 +37,11 @@ add_executable(lichess_tab5_sim
     hal_http_curl.c
     ${SHARED}/ui/app_ui.c
     ${SHARED}/net/net_check.c
+    ${PIECE_IMAGES}
 )
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
+# Generated LVGL image sources include "lvgl.h" only with this defined.
+target_compile_definitions(lichess_tab5_sim PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_link_libraries(lichess_tab5_sim PRIVATE chess_core lvgl CURL::libcurl m pthread)
 
 # Unit tests for shared code: ctest --test-dir sim/build
