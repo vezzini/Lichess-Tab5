@@ -1,0 +1,14 @@
+menu "Lichess-Tab5"
+
+    config TAB5_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+        help
+            Network for the M0 connectivity check. Set it with idf.py menuconfig;
+            the value lands in firmware/sdkconfig, which git ignores.
+
+    config TAB5_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+endmenu

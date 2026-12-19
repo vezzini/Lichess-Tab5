@@ -26,7 +26,10 @@ set(SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 add_executable(lichess_tab5_sim
     main.c
     hal_display_sdl.c
+    hal_platform_sim.c
+    hal_http_curl.c
     ${SHARED}/ui/app_ui.c
+    ${SHARED}/net/net_check.c
 )
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
 target_link_libraries(lichess_tab5_sim PRIVATE lvgl CURL::libcurl m pthread)

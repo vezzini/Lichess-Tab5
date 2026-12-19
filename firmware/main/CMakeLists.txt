@@ -5,6 +5,9 @@ idf_component_register(
     SRCS
         "main.c"
         "hal_display_esp.c"
+        "hal_platform_esp.c"
+        "hal_http_esp.c"
         "${SHARED}/ui/app_ui.c"
+        "${SHARED}/net/net_check.c"
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )

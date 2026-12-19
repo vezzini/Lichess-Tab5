@@ -9,6 +9,7 @@
  * square highlights it, which checks touch / mouse input and orientation. */
 
 static lv_obj_t *s_selected;
+static lv_obj_t *s_status;
 
 static void square_clicked(lv_event_t *e)
 {
@@ -62,4 +63,18 @@ void app_ui_create(const char *platform_name)
     lv_label_set_text_fmt(sub, "M0 bring-up\nPlatform: %s\nTap a square to test input.", platform_name);
     lv_obj_set_style_text_font(sub, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(sub, lv_color_hex(0x999999), 0);
+
+    s_status = lv_label_create(panel);
+    lv_obj_set_width(s_status, lv_pct(100));
+    lv_label_set_long_mode(s_status, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(s_status, "Network: checking...");
+    lv_obj_set_style_text_font(s_status, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(s_status, lv_color_hex(0x999999), 0);
+}
+
+void app_ui_set_status(const char *text, bool ok)
+{
+    if (!s_status) return;
+    lv_label_set_text(s_status, text);
+    lv_obj_set_style_text_color(s_status, lv_color_hex(ok ? 0x629924 : 0xCC3333), 0);
 }

@@ -234,7 +234,7 @@ Task layout (FreeRTOS):
 
 | Question | Status |
 |---|---|
-| Tab5 display/touch chip (ST7123 / ST7121 / ILI9881C + GT911) | Open: read the sticker |
+| Tab5 display/touch chip (ST7123 / ST7121 / ILI9881C + GT911) | Decided: board v3, ST7121 panel + ST712x touch (read from the boot log); the BSP detects it |
 | Fallback engine: chess-api.com or self-hosted Stockfish | Open |
 | Chess rules library: `chess-library` or `thc` | Open: decide in M1 |
-| ESP-IDF version to pin | Open: match M5Stack's Tab5 examples |
+| ESP-IDF version to pin | Decided: v5.5.7, same as M5Stack's Tab5 demo (esp_lvgl_port 2.x needs ≥ 5.5.5) |
