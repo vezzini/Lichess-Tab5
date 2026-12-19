@@ -41,8 +41,11 @@ int main(void)
     static const char *const mate[] = { "f2f3", "e7e5", "g2g4", "d8h4" };
     play(g, mate, 4);
 
+    static const cc_pgn_tags_t tags = {
+        .event = "Hot-seat game", .round = "-", .white = "White", .black = "Black",
+    };
     char a[GAME_STORE_NAME_MAX] = "";
-    CHECK(game_store_save(g, a));
+    CHECK(game_store_save(g, &tags, a));
     CHECK(strcmp(a, "game-0001.pgn") == 0);
     const char *pgn = read_game(a);
     static const char head[] = "[Event \"Hot-seat game\"]\n[Site \"Lichess-Tab5\"]\n[Date \"";
@@ -54,13 +57,13 @@ int main(void)
     cc_reset(g);
     static const char *const e4[] = { "e2e4" };
     play(g, e4, 1);
-    CHECK(game_store_save(g, b));
+    CHECK(game_store_save(g, NULL, b));
     CHECK(strcmp(b, "game-0002.pgn") == 0);
     CHECK(strstr(read_game(b), "\n1. e4 *\n") != NULL);
 
     static const char *const e5[] = { "e7e5" };       /* saving again replaces the file */
     play(g, e5, 1);
-    CHECK(game_store_save(g, b));
+    CHECK(game_store_save(g, NULL, b));
     CHECK(strcmp(b, "game-0002.pgn") == 0);
     CHECK(strstr(read_game(b), "\n1. e4 e5 *\n") != NULL);
     CHECK(strstr(read_game(a), "Qh4#") != NULL);       /* the first game is untouched */
@@ -75,7 +78,7 @@ int main(void)
     FILE *f = fopen(p9, "w");
     CHECK(f != NULL);
     if (f) fclose(f);
-    CHECK(game_store_save(g, c));
+    CHECK(game_store_save(g, NULL, c));
     CHECK(strcmp(c, "game-0010.pgn") == 0);
 
     cc_free(g);

@@ -41,7 +41,7 @@ static struct curl_slist *make_headers(const char *bearer_token, const char *con
 
 int hal_http_request(const char *method, const char *url, const char *bearer_token,
                      const char *content_type, const char *body,
-                     char *out, size_t out_len)
+                     char *out, size_t out_len, int timeout_ms)
 {
     if (out && out_len) out[0] = '\0';
     CURL *c = curl_easy_init();
@@ -55,7 +55,7 @@ int hal_http_request(const char *method, const char *url, const char *bearer_tok
     curl_easy_setopt(c, CURLOPT_USERAGENT, "Lichess-Tab5-sim");
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, write_cb);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
-    curl_easy_setopt(c, CURLOPT_TIMEOUT, 15L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeout_ms);
     if (body) curl_easy_setopt(c, CURLOPT_POSTFIELDS, body);
 
     CURLcode rc = curl_easy_perform(c);

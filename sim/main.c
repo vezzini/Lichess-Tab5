@@ -3,6 +3,7 @@
 #include "hal/storage.h"
 #include "net/net_check.h"
 #include "app_ui.h"
+#include "engine/engine.h"
 #include "lvgl.h"
 #include <SDL2/SDL.h>
 #include <curl/curl.h>
@@ -10,6 +11,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* The network check runs on its own thread so the window stays responsive.
  * LVGL is only touched from the main loop, which picks up the result. */
@@ -59,6 +61,9 @@ int main(int argc, char **argv)
     }
     if (hal_storage_init()) printf("saved games: %s/games\n", hal_storage_files_root());
     app_ui_create(hal_platform_name());
+    /* SIM_ENGINE=random: play the computer offline (random legal moves). */
+    const char *engine = getenv("SIM_ENGINE");
+    if (engine && strcmp(engine, "random") == 0) app_ui_set_engine(&engine_random);
 
     pthread_t net;
     pthread_create(&net, NULL, net_thread, NULL);

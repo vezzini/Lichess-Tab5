@@ -48,7 +48,7 @@ static void pgn_date(char *out, size_t len)
         snprintf(out, len, "????.??.??");
 }
 
-bool game_store_save(const cc_game_t *g, char name[GAME_STORE_NAME_MAX])
+bool game_store_save(const cc_game_t *g, const cc_pgn_tags_t *tags_in, char name[GAME_STORE_NAME_MAX])
 {
     char dir[256];
     dir_path(dir, sizeof(dir));
@@ -58,10 +58,10 @@ bool game_store_save(const cc_game_t *g, char name[GAME_STORE_NAME_MAX])
 
     char date[16];
     pgn_date(date, sizeof(date));
-    cc_pgn_tags_t tags = {
-        .event = "Hot-seat game", .site = "Lichess-Tab5", .date = date,
-        .round = "-", .white = "White", .black = "Black",
-    };
+    cc_pgn_tags_t tags = { 0 };
+    if (tags_in) tags = *tags_in;
+    if (!tags.site) tags.site = "Lichess-Tab5";
+    if (!tags.date) tags.date = date;
     size_t need = cc_export_pgn(g, &tags, NULL, 0) + 1;
     char *pgn = malloc(need);
     if (!pgn) return false;

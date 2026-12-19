@@ -14,6 +14,8 @@ idf_component_register(
         "${SHARED}/chess_core/chess_core.cpp"
         "${SHARED}/board_view/board_view.c"
         "${SHARED}/games/game_store.c"
+        "${SHARED}/engine/engine.c"
+        "${SHARED}/engine/engine_job.c"
         ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )

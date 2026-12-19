@@ -20,7 +20,7 @@ bool net_check_run(const char *ssid, const char *password, char *summary, size_t
 
     char body[160];
     uint64_t t0 = hal_time_ms();
-    int status = hal_http_request("GET", NET_CHECK_URL, NULL, NULL, NULL, body, sizeof(body));
+    int status = hal_http_request("GET", NET_CHECK_URL, NULL, NULL, NULL, body, sizeof(body), 15000);
     unsigned ms = (unsigned)(hal_time_ms() - t0);
 
     if (status < 0) {

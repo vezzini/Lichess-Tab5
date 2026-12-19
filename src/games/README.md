@@ -2,7 +2,7 @@
 
 Saved games as PGN files, shared by the firmware and the simulator.
 
-- `game_store_save(game, name)` writes the game to `<files root>/games/`.
+- `game_store_save(game, tags, name)` writes the game to `<files root>/games/`.
   - With an empty `name`, it picks the next free `game-NNNN.pgn` (one above
     the highest number in the folder).
   - With a name, it replaces that file.
@@ -12,8 +12,8 @@ Saved games as PGN files, shared by the firmware and the simulator.
   - on the Tab5, LittleFS on the `storage` partition, mounted at `/littlefs`
     and formatted the first time;
   - in the simulator, `$TAB5_DATA_DIR`, otherwise `~/.tab5chess`.
-- PGN tags: Event "Hot-seat game", Site "Lichess-Tab5", White "White",
-  Black "Black".
+- PGN tags come from the caller (Event, White, Black, Round). Site
+  defaults to "Lichess-Tab5".
   - The Date tag stays `????.??.??` until the clock is set; the firmware
     has no SNTP yet.
 

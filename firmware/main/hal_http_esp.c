@@ -19,7 +19,7 @@ static esp_http_client_method_t parse_method(const char *m)
 
 int hal_http_request(const char *method, const char *url, const char *bearer_token,
                      const char *content_type, const char *body,
-                     char *out, size_t out_len)
+                     char *out, size_t out_len, int timeout_ms)
 {
     if (out && out_len) out[0] = '\0';
 
@@ -27,7 +27,7 @@ int hal_http_request(const char *method, const char *url, const char *bearer_tok
         .url = url,
         .method = parse_method(method),
         .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = 15000,
+        .timeout_ms = timeout_ms,
         .user_agent = "Lichess-Tab5",
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);

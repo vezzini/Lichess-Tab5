@@ -45,24 +45,33 @@ target_include_directories(game_store PUBLIC ${SHARED})
 target_compile_options(game_store PRIVATE -Wall -Wextra)
 target_link_libraries(game_store PUBLIC chess_core hal_storage_sim)
 
+# Engines (chess-api.com over the HTTP HAL, a random mover) and the background
+# job that runs them. The sim's HTTP HAL is libcurl.
+add_library(hal_http_sim STATIC hal_http_curl.c)
+target_include_directories(hal_http_sim PUBLIC ${SHARED})
+target_link_libraries(hal_http_sim PUBLIC CURL::libcurl)
+add_library(engine STATIC ${SHARED}/engine/engine.c ${SHARED}/engine/engine_job.c)
+target_include_directories(engine PUBLIC ${SHARED})
+target_compile_options(engine PRIVATE -Wall -Wextra)
+target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
+
 # The screen (board + side panel), shared with the firmware.
 add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
 target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
 target_compile_definitions(app_ui PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(app_ui PRIVATE -Wall -Wextra)
-target_link_libraries(app_ui PUBLIC board_view game_store chess_core lvgl)
+target_link_libraries(app_ui PUBLIC board_view game_store engine chess_core lvgl)
 
 add_executable(lichess_tab5_sim
     main.c
     hal_display_sdl.c
     hal_platform_sim.c
-    hal_http_curl.c
     ${SHARED}/net/net_check.c
 )
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
 # Generated LVGL image sources include "lvgl.h" only with this defined.
 target_compile_definitions(lichess_tab5_sim PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
-target_link_libraries(lichess_tab5_sim PRIVATE app_ui board_view chess_core lvgl CURL::libcurl m pthread)
+target_link_libraries(lichess_tab5_sim PRIVATE app_ui hal_http_sim board_view chess_core lvgl CURL::libcurl m pthread)
 
 # Unit tests for shared code: ctest --test-dir sim/build
 enable_testing()
@@ -85,3 +94,8 @@ add_executable(game_store_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/game_store_t
 target_compile_options(game_store_test PRIVATE -Wall -Wextra)
 target_link_libraries(game_store_test PRIVATE game_store)
 add_test(NAME game_store COMMAND game_store_test)
+
+add_executable(engine_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/engine_test.c)
+target_compile_options(engine_test PRIVATE -Wall -Wextra)
+target_link_libraries(engine_test PRIVATE engine)
+add_test(NAME engine COMMAND engine_test)

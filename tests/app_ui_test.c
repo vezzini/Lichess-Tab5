@@ -1,13 +1,16 @@
 // Headless test of the hot-seat screen (src/ui/app_ui.c): moves are played by
-// tapping the board, the panel buttons are tapped like a finger would. Saved
-// games go to a temporary TAB5_DATA_DIR and are read back.
+// tapping the board, the panel and dialog buttons are tapped like a finger
+// would. Saved games go to a temporary TAB5_DATA_DIR and are read back. Games
+// against the computer use a scripted engine on the real background thread.
 // With APP_UI_TEST_SHOTS=<dir>, also writes PPM screenshots for review.
 #include "app_ui.h"
 #include "app_ui_internal.h"
 #include "games/game_store.h"
 #include "hal/storage.h"
+#include "engine/engine_job.h"
 #include "lv_test_harness.h"
 #include <string.h>
+#include <time.h>
 
 static const app_ui_handles_t *ui;
 
@@ -63,12 +66,66 @@ static const char *saved(const char *name)
     return buf;
 }
 static bool saved_label_is(const char *text) { return strcmp(lv_label_get_text(ui->saved), text) == 0; }
+static bool hidden(lv_obj_t *o) { return lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
+
+/* ---- scripted engine ---------------------------------------------------- */
+
+static const char *const *g_script;   /* replies in order */
+static int g_next, g_calls;
+static bool g_fail;
+
+static bool scripted_best_move(const engine_provider_t *self, const char *fen, int depth,
+                               engine_move_t *out, char *err, size_t err_len)
+{
+    (void)self; (void)fen; (void)depth;
+    g_calls++;
+    struct timespec ts = { 0, 300 * 1000 * 1000 };  /* like a network round trip */
+    nanosleep(&ts, NULL);
+    memset(out, 0, sizeof(*out));
+    if (g_fail || !g_script || !g_script[g_next]) {
+        snprintf(err, err_len, "test engine down");
+        return false;
+    }
+    snprintf(out->uci, sizeof(out->uci), "%s", g_script[g_next++]);
+    return true;
+}
+static const engine_provider_t scripted = { "scripted", scripted_best_move, NULL };
+
+static void script(const char *const *moves) { g_script = moves; g_next = 0; g_fail = false; }
+
+/* Let the engine thread answer and the 100 ms poll timer pick it up. */
+static void wait_engine(void)
+{
+    struct timespec ts = { 0, 5 * 1000 * 1000 };       /* the engine thread runs in real time */
+    for (int i = 0; i < 1000 && app_ui_engine_thinking(); i++) {
+        nanosleep(&ts, NULL);
+        run(20);
+    }
+    run(20);
+}
+
+/* Open New, choose, Start. opponent 0 = friend, 1 = computer; color 0..2 = white, random, black. */
+static void new_game(int opponent, int color, int level)
+{
+    tap_obj(ui->new_game);
+    CHECK(ui->dialog != NULL);
+    if (!ui->dialog) return;
+    tap_obj(ui->opponent[opponent]);
+    if (opponent == 1) {
+        tap_obj(ui->color[color]);
+        tap_obj(ui->level[level - 1]);
+    }
+    tap_obj(ui->start);
+    run(50);
+    CHECK(ui->dialog == NULL);
+}
 
 static void test_start(void)
 {
     CHECK(strcmp(status(), "White to move") == 0);
     CHECK(rows() == 0);
-    CHECK(disabled(ui->undo) && disabled(ui->new_game) && !disabled(ui->flip));
+    CHECK(disabled(ui->undo) && !disabled(ui->new_game) && !disabled(ui->flip));
+    CHECK(hidden(ui->retry));
 }
 
 static void test_moves_and_undo(void)
@@ -79,7 +136,7 @@ static void test_moves_and_undo(void)
     CHECK(cell_is(0, 0, "1.") && cell_is(0, 1, "e4") && cell_is(0, 2, "e5"));
     CHECK(cell_is(1, 0, "2.") && cell_is(1, 1, "Nf3") && cell_is(1, 2, ""));
     CHECK(strcmp(status(), "Black to move") == 0);
-    CHECK(!disabled(ui->undo) && !disabled(ui->new_game));
+    CHECK(!disabled(ui->undo));
     shot("01_moves");
 
     tap_obj(ui->undo);
@@ -117,32 +174,33 @@ static void test_checkmate(void)
     CHECK(strcmp(app_ui_game_file(), "game-0001.pgn") == 0);   /* same game, same file */
 }
 
-static void test_new_game_confirm(void)
+static void test_new_game_dialog(void)
 {
     CHECK(cc_ply_count(ui->game) > 0);
     tap_obj(ui->new_game);
-    CHECK(ui->confirm != NULL);
-    shot("03_confirm");
-    lv_obj_t *footer = lv_msgbox_get_footer(ui->confirm);
+    CHECK(ui->dialog != NULL);
+    tap_obj(ui->opponent[0]);                           /* friend: no colour or level */
+    CHECK(disabled(ui->color[0]) && disabled(ui->level[0]));
+    tap_obj(ui->opponent[1]);
+    CHECK(!disabled(ui->color[0]) && !disabled(ui->level[0]));
+    run(500);                                           /* let the theme's fade finish */
+    shot("03_new_game_dialog");
 
     tap_point(centre_of("a2"));                         /* modal: the board is covered */
     CHECK(board_view_selected(ui->board) == -1);
 
-    tap_obj(lv_obj_get_child(footer, 0));               /* Cancel */
+    tap_obj(ui->cancel);
     run(50);
-    CHECK(ui->confirm == NULL);
+    CHECK(ui->dialog == NULL);
     CHECK(cc_ply_count(ui->game) == 4);
 
-    tap_obj(ui->new_game);
-    CHECK(ui->confirm != NULL);
-    tap_obj(lv_obj_get_child(lv_msgbox_get_footer(ui->confirm), 1));   /* New game */
-    run(50);
-    CHECK(ui->confirm == NULL);
+    new_game(0, 0, 1);                                  /* another game with a friend */
     CHECK(cc_ply_count(ui->game) == 0 && rows() == 0);
     CHECK(strcmp(status(), "White to move") == 0);
     /* The game went on after the undo: its file now holds the unfinished game. */
     CHECK(strstr(saved("game-0001.pgn"), "\n1. f3 e5 2. g4 Qg5 *\n") != NULL);
     CHECK(strstr(saved("game-0001.pgn"), "[Result \"*\"]") != NULL);
+    CHECK(strstr(saved("game-0001.pgn"), "[White \"White\"]\n[Black \"Black\"]") != NULL);
     CHECK(app_ui_game_file()[0] == '\0');
     CHECK(saved_label_is("Saved as game-0001.pgn"));
 }
@@ -157,8 +215,7 @@ static void test_draw_then_new_game(void)
     CHECK(strstr(saved("game-0002.pgn"), "4. Ng1 Ng8 1/2-1/2\n") != NULL);
     shot("04_draw");
 
-    tap_obj(ui->new_game);                              /* game over: no question */
-    CHECK(ui->confirm == NULL);
+    new_game(0, 0, 1);
     CHECK(cc_ply_count(ui->game) == 0 && rows() == 0);
 }
 
@@ -180,6 +237,77 @@ static void test_long_game_scrolls(void)
     shot("05_long_game");
 }
 
+static void test_vs_computer(void)
+{
+    static const char *const replies[] = { "e7e5", "b8c6", NULL };
+    script(replies);
+    app_ui_set_engine(&scripted);
+    new_game(1, 0, 8);                                  /* you play white, level 8 */
+    CHECK(!board_view_flipped(ui->board));
+    CHECK(strcmp(status(), "Your move (vs level 8)") == 0);
+
+    play("e2e4");
+    CHECK(app_ui_engine_thinking());
+    CHECK(strcmp(status(), "Computer (level 8) is thinking...") == 0);
+    tap_point(centre_of("d2"));                         /* the board waits for the engine */
+    CHECK(board_view_selected(ui->board) == -1);
+    shot("06_thinking");
+    wait_engine();
+    CHECK(cc_ply_count(ui->game) == 2 && cell_is(0, 2, "e5"));
+    CHECK(strcmp(status(), "Your move (vs level 8)") == 0);
+
+    play("g1f3");
+    wait_engine();
+    CHECK(cc_ply_count(ui->game) == 4 && cell_is(1, 2, "Nc6"));
+
+    tap_obj(ui->undo);                                  /* takes back Nf3 and Nc6 */
+    CHECK(cc_ply_count(ui->game) == 2 && !app_ui_engine_thinking());
+    CHECK(strcmp(status(), "Your move (vs level 8)") == 0);
+
+    g_fail = true;                                      /* the engine goes down */
+    play("d2d4");
+    wait_engine();
+    CHECK(cc_ply_count(ui->game) == 3);
+    CHECK(strcmp(status(), "Engine error: test engine down") == 0);
+    CHECK(!hidden(ui->retry));
+    tap_point(centre_of("a2"));                         /* still the computer's turn */
+    CHECK(board_view_selected(ui->board) == -1);
+    shot("07_engine_error");
+
+    static const char *const later[] = { "e5d4", NULL };
+    script(later);                                      /* back up: Retry */
+    tap_obj(ui->retry);
+    wait_engine();
+    CHECK(cc_ply_count(ui->game) == 4 && cell_is(1, 2, "exd4"));
+    CHECK(hidden(ui->retry));
+
+    static const char *const bad[] = { "a1a8", NULL };  /* an illegal reply is an error */
+    script(bad);
+    play("d1d4");
+    wait_engine();
+    CHECK(cc_ply_count(ui->game) == 5);
+    CHECK(strstr(status(), "illegal move (a1a8)") != NULL);
+}
+
+static void test_computer_plays_white(void)
+{
+    static const char *const replies[] = { "d2d4", "c2c4", NULL };
+    script(replies);
+    new_game(1, 2, 7);                                  /* you play black (levels 7, 8: no random moves) */
+    CHECK(strstr(saved("game-0004.pgn"), "[White \"Player\"]\n[Black \"Computer level 8 (scripted)\"]") != NULL);
+    CHECK(board_view_flipped(ui->board));               /* black at the bottom */
+    wait_engine();                                      /* the computer opens */
+    CHECK(cc_ply_count(ui->game) == 1 && cell_is(0, 1, "d4"));
+    CHECK(disabled(ui->undo));                          /* no move of yours to take back */
+    play("g8f6");
+    wait_engine();
+    CHECK(cc_ply_count(ui->game) == 3 && cell_is(1, 1, "c4"));
+    CHECK(!disabled(ui->undo));
+    tap_obj(ui->undo);
+    CHECK(cc_ply_count(ui->game) == 1);                 /* back to after 1. d4 */
+    CHECK(strcmp(status(), "Your move (vs level 7)") == 0);
+}
+
 int main(void)
 {
     char dir[] = "/tmp/app_ui_test.XXXXXX";
@@ -187,6 +315,7 @@ int main(void)
     setenv("TAB5_DATA_DIR", dir, 1);
     CHECK(hal_storage_init());
 
+    engine_job_seed(1);
     harness_init();
     app_ui_create("Test");
     ui = app_ui_handles();
@@ -195,9 +324,11 @@ int main(void)
     test_start();
     test_moves_and_undo();
     test_checkmate();
-    test_new_game_confirm();
+    test_new_game_dialog();
     test_draw_then_new_game();
     test_long_game_scrolls();
+    test_vs_computer();
+    test_computer_plays_white();
 
     char cmd[600];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
