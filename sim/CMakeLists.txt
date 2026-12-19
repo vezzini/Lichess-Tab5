@@ -28,7 +28,13 @@ add_library(chess_core STATIC ${SHARED}/chess_core/chess_core.cpp)
 target_include_directories(chess_core PUBLIC ${SHARED})
 target_compile_options(chess_core PRIVATE -Wall -Wextra)
 
+# Board UI (LVGL + chess_core), shared with the firmware.
 file(GLOB PIECE_IMAGES ${SHARED}/board_view/pieces/*.c)
+add_library(board_view STATIC ${SHARED}/board_view/board_view.c ${PIECE_IMAGES})
+target_include_directories(board_view PUBLIC ${SHARED})
+target_compile_definitions(board_view PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
+target_compile_options(board_view PRIVATE -Wall -Wextra)
+target_link_libraries(board_view PUBLIC chess_core lvgl)
 
 add_executable(lichess_tab5_sim
     main.c
@@ -37,12 +43,11 @@ add_executable(lichess_tab5_sim
     hal_http_curl.c
     ${SHARED}/ui/app_ui.c
     ${SHARED}/net/net_check.c
-    ${PIECE_IMAGES}
 )
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
 # Generated LVGL image sources include "lvgl.h" only with this defined.
 target_compile_definitions(lichess_tab5_sim PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
-target_link_libraries(lichess_tab5_sim PRIVATE chess_core lvgl CURL::libcurl m pthread)
+target_link_libraries(lichess_tab5_sim PRIVATE board_view chess_core lvgl CURL::libcurl m pthread)
 
 # Unit tests for shared code: ctest --test-dir sim/build
 enable_testing()
@@ -50,3 +55,8 @@ add_executable(chess_core_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/chess_core_t
 target_compile_options(chess_core_test PRIVATE -Wall -Wextra)
 target_link_libraries(chess_core_test PRIVATE chess_core)
 add_test(NAME chess_core COMMAND chess_core_test)
+
+add_executable(board_view_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/board_view_test.c)
+target_compile_options(board_view_test PRIVATE -Wall -Wextra)
+target_link_libraries(board_view_test PRIVATE board_view lvgl m pthread)
+add_test(NAME board_view COMMAND board_view_test)

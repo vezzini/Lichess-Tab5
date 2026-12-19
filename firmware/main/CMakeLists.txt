@@ -11,6 +11,7 @@ idf_component_register(
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"
         "${SHARED}/chess_core/chess_core.cpp"
+        "${SHARED}/board_view/board_view.c"
         ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )
