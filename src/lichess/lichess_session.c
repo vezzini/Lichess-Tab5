@@ -6,7 +6,13 @@
 #include <string.h>
 #include <time.h>
 
-#define THREAD_STACK  (16 * 1024)       /* TLS handshakes need a big stack */
+/* A TLS handshake needs a big stack: 16 KB is enough for mbedTLS on the
+ * device; OpenSSL under libcurl (the simulator) overflows it. */
+#ifdef ESP_PLATFORM
+#define THREAD_STACK (16 * 1024)
+#else
+#define THREAD_STACK (256 * 1024)
+#endif
 #define IDLE_MS       30000             /* no line, not even a keep-alive: reconnect */
 #define QUEUE_LEN     8
 

@@ -5,8 +5,13 @@
 #include <string.h>
 #include <time.h>
 
-/* A TLS handshake (mbedTLS on the device) needs a big stack. */
+/* A TLS handshake needs a big stack: 16 KB is enough for mbedTLS on the
+ * device; OpenSSL under libcurl (the simulator) overflows it. */
+#ifdef ESP_PLATFORM
 #define JOB_STACK (16 * 1024)
+#else
+#define JOB_STACK (256 * 1024)
+#endif
 
 typedef struct {
     const engine_provider_t *provider;
