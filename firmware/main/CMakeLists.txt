@@ -9,5 +9,6 @@ idf_component_register(
         "hal_http_esp.c"
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"
+        "${SHARED}/chess_core/chess_core.cpp"
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )

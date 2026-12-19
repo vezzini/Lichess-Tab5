@@ -30,12 +30,13 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work/firmware lichess-tab5-dev \
             idf.py set-target esp32p4 build
 
-      - name: Build simulator and smoke-run it headless
+      - name: Build simulator, run unit tests, smoke-run it headless
         if: matrix.target == 'sim'
         run: |
           docker run --rm -v "$PWD:/work" -w /work lichess-tab5-dev bash -c '
             cmake -S sim -B sim/build -G Ninja &&
             cmake --build sim/build &&
+            ctest --test-dir sim/build --output-on-failure &&
             SDL_VIDEODRIVER=dummy SIM_EXIT_AFTER_MS=1000 ./sim/build/lichess_tab5_sim'
 
       - name: Upload firmware binaries

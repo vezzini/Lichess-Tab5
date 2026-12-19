@@ -23,6 +23,11 @@ target_link_libraries(lvgl PUBLIC ${SDL2_LIBRARIES})
 
 set(SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 
+# Chess rules (C API over the vendored chess-library header), shared with the firmware.
+add_library(chess_core STATIC ${SHARED}/chess_core/chess_core.cpp)
+target_include_directories(chess_core PUBLIC ${SHARED})
+target_compile_options(chess_core PRIVATE -Wall -Wextra)
+
 add_executable(lichess_tab5_sim
     main.c
     hal_display_sdl.c
@@ -32,4 +37,11 @@ add_executable(lichess_tab5_sim
     ${SHARED}/net/net_check.c
 )
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
-target_link_libraries(lichess_tab5_sim PRIVATE lvgl CURL::libcurl m pthread)
+target_link_libraries(lichess_tab5_sim PRIVATE chess_core lvgl CURL::libcurl m pthread)
+
+# Unit tests for shared code: ctest --test-dir sim/build
+enable_testing()
+add_executable(chess_core_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/chess_core_test.c)
+target_compile_options(chess_core_test PRIVATE -Wall -Wextra)
+target_link_libraries(chess_core_test PRIVATE chess_core)
+add_test(NAME chess_core COMMAND chess_core_test)
