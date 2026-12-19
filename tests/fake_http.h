@@ -8,13 +8,20 @@
 typedef struct {
     char method[8];
     char url[512];
-    char bearer[160];          /* "" if none */
+    char bearer[640];          /* "" if none */
     char content_type[64];
     char body[512];
 } fake_http_request_t;
 
-/** Queue a reply: HTTP `status` (negative: transport error) and its body. */
+/** Queue a reply: HTTP `status` (negative: transport error) and its body.
+ *  Plain requests and streams take replies from the same queue; a stream
+ *  delivers the body line by line, then returns `status` (as if the server
+ *  ended it). */
 void fake_http_reply(int status, const char *body);
+
+/** Like fake_http_reply, but only for a request whose URL contains
+ *  `url_part` (so replies for two threads cannot be taken by the wrong one). */
+void fake_http_reply_for(const char *url_part, int status, const char *body);
 
 /** Forget queued replies and recorded requests. */
 void fake_http_reset(void);
@@ -22,3 +29,6 @@ void fake_http_reset(void);
 /** Requests made since the last reset, oldest first. */
 int fake_http_count(void);
 const fake_http_request_t *fake_http_request(int i);
+
+/** The first request whose URL contains `url_part`, or NULL. */
+const fake_http_request_t *fake_http_find(const char *url_part);

@@ -22,11 +22,30 @@ and fetched by `sim/CMakeLists.txt` for the simulator.
 Tests: `tests/lichess_test.c` against a scripted HTTP layer
 (`tests/fake_http.c`).
 
+## Done (M3 steps 2–3)
+
+- Streams: `hal_http_stream_lines` (in `hal/http_client.h`) reads a reply
+  line by line (NDJSON), with a tick every 250 ms and an idle timeout.
+- `lichess_game.h`:
+  - `lichess_challenge_ai`: `POST /api/challenge/ai` with a level (1–8), a
+    clock and a colour. lichess allows blitz or slower on the Board API.
+  - `lichess_game_apply_line`: folds each line of
+    `GET /api/board/game/stream/{id}` (gameFull, gameState, opponentGone,
+    chat) into a `lichess_game_t`.
+  - `lichess_game_replay`: rebuilds the board from the UCI move list. It
+    also accepts castling sent as king-takes-rook (e1h1).
+  - Actions: `lichess_move`, `lichess_resign`, `lichess_abort` and
+    `lichess_draw`.
+- `lichess_session.h`: follows one game in the background.
+  - One thread keeps the stream open. It reconnects with a backoff (a
+    minute after HTTP 429), and the next gameFull resyncs the game.
+  - A second thread sends queued actions one at a time, in order.
+  - The UI polls the session from a timer and never blocks on the network.
+
+Tests: `tests/lichess_game_test.c`.
+
 ## Next (M3)
 
-- NDJSON streams.
-- Challenging the AI (`POST /api/challenge/ai`).
-- The game stream (`GET /api/board/game/stream/{id}`).
-- Board API actions: move, resign, draw.
+- UI: "lichess AI" in the New game dialog, clocks, Resign and Draw.
 
 After that, the event stream, seeks, puzzles, TV and cloud eval (M4–M5).

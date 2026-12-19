@@ -11,12 +11,15 @@ idf_component_register(
         "hal_storage_esp.c"
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"
+        "${SHARED}/net/line_buffer.c"
         "${SHARED}/chess_core/chess_core.cpp"
         "${SHARED}/board_view/board_view.c"
         "${SHARED}/games/game_store.c"
         "${SHARED}/engine/engine.c"
         "${SHARED}/engine/engine_job.c"
         "${SHARED}/lichess/lichess.c"
+        "${SHARED}/lichess/lichess_game.c"
+        "${SHARED}/lichess/lichess_session.c"
         ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )

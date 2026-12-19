@@ -17,6 +17,7 @@ void lichess_set_token(const char *token);
 bool lichess_has_token(void);
 
 typedef struct {
+    char id[LICHESS_USERNAME_MAX];         /* lower case, as in game data, e.g. "drnykterstein" */
     char username[LICHESS_USERNAME_MAX];   /* as lichess writes it, e.g. "DrNykterstein" */
     bool board_play;                        /* scope board:play: play with the Board API */
     bool challenge_write;                   /* scope challenge:write: challenge the AI */
@@ -30,6 +31,9 @@ bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len);
 
 /** The signed-in account after a successful lichess_sign_in, else NULL. */
 const lichess_account_t *lichess_account(void);
+
+/** The token, for the other lichess modules (never log it). "" if none. */
+const char *lichess_token(void);
 
 #ifdef __cplusplus
 }

@@ -8,7 +8,7 @@
 #define TIMEOUT_MS 15000
 #define REPLY_MAX  4096
 
-static char s_token[128];
+static char s_token[600];       /* lichess: "at least 512 characters" */
 static lichess_account_t s_account;
 static bool s_signed_in;
 
@@ -27,6 +27,7 @@ void lichess_set_token(const char *token)
 }
 
 bool lichess_has_token(void) { return s_token[0] != '\0'; }
+const char *lichess_token(void) { return s_token; }
 
 const lichess_account_t *lichess_account(void) { return s_signed_in ? &s_account : NULL; }
 
@@ -73,6 +74,7 @@ bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len)
         const char *user = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(info, "userId"));
         acc->board_play = scopes && has_scope(scopes, "board:play");
         acc->challenge_write = scopes && has_scope(scopes, "challenge:write");
+        snprintf(acc->id, sizeof(acc->id), "%s", user ? user : "");
         snprintf(acc->username, sizeof(acc->username), "%s", user ? user : "?");
         ok = true;
     }

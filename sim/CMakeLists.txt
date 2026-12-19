@@ -57,7 +57,7 @@ target_link_libraries(game_store PUBLIC chess_core hal_storage_sim)
 
 # Engines (chess-api.com over the HTTP HAL, a random mover) and the background
 # job that runs them. The sim's HTTP HAL is libcurl.
-add_library(hal_http_sim STATIC hal_http_curl.c)
+add_library(hal_http_sim STATIC hal_http_curl.c ${SHARED}/net/line_buffer.c)
 target_include_directories(hal_http_sim PUBLIC ${SHARED})
 target_link_libraries(hal_http_sim PUBLIC CURL::libcurl)
 add_library(engine STATIC ${SHARED}/engine/engine.c ${SHARED}/engine/engine_job.c)
@@ -67,10 +67,11 @@ target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
 
 # lichess.org API client over the HTTP HAL. The library leaves the HAL open:
 # the app links the libcurl one, the tests a fake (tests/fake_http.c).
-add_library(lichess STATIC ${SHARED}/lichess/lichess.c)
+add_library(lichess STATIC ${SHARED}/lichess/lichess.c ${SHARED}/lichess/lichess_game.c
+                           ${SHARED}/lichess/lichess_session.c)
 target_include_directories(lichess PUBLIC ${SHARED})
 target_compile_options(lichess PRIVATE -Wall -Wextra)
-target_link_libraries(lichess PUBLIC cjson)
+target_link_libraries(lichess PUBLIC cjson chess_core pthread)
 
 # The screen (board + side panel), shared with the firmware.
 add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
@@ -118,8 +119,22 @@ target_link_libraries(engine_test PRIVATE engine)
 add_test(NAME engine COMMAND engine_test)
 
 add_executable(lichess_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/lichess_test.c
-                            ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c)
+                            ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                            ${SHARED}/net/line_buffer.c)
 target_include_directories(lichess_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
 target_compile_options(lichess_test PRIVATE -Wall -Wextra)
 target_link_libraries(lichess_test PRIVATE lichess)
 add_test(NAME lichess COMMAND lichess_test)
+
+add_executable(lichess_game_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/lichess_game_test.c
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                                 ${SHARED}/net/line_buffer.c)
+target_include_directories(lichess_game_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(lichess_game_test PRIVATE -Wall -Wextra)
+target_link_libraries(lichess_game_test PRIVATE lichess)
+add_test(NAME lichess_game COMMAND lichess_game_test)
+
+add_executable(line_buffer_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/line_buffer_test.c ${SHARED}/net/line_buffer.c)
+target_include_directories(line_buffer_test PRIVATE ${SHARED})
+target_compile_options(line_buffer_test PRIVATE -Wall -Wextra)
+add_test(NAME line_buffer COMMAND line_buffer_test)

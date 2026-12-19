@@ -35,7 +35,7 @@ static void test_sign_in(void)
                          "\"userId\":\"tab5tester\",\"expires\":null}}");
     fake_http_reply(200, "{\"id\":\"tab5tester\",\"username\":\"Tab5Tester\",\"perfs\":{}}");
     CHECK(lichess_sign_in(&acc, err, sizeof(err)));
-    CHECK(strcmp(acc.username, "Tab5Tester") == 0);
+    CHECK(strcmp(acc.username, "Tab5Tester") == 0 && strcmp(acc.id, "tab5tester") == 0);
     CHECK(acc.board_play && acc.challenge_write);
     CHECK(lichess_account() != NULL && strcmp(lichess_account()->username, "Tab5Tester") == 0);
 
@@ -54,6 +54,15 @@ static void test_sign_in(void)
     fake_http_reply(500, "oops");
     CHECK(lichess_sign_in(&acc, err, sizeof(err)));
     CHECK(strcmp(acc.username, "tab5tester") == 0);
+}
+
+static void test_long_token(void)
+{
+    static char tok[520];                               /* lichess may make tokens this long */
+    memset(tok, 'x', 512);
+    tok[512] = '\0';
+    lichess_set_token(tok);
+    CHECK(strlen(lichess_token()) == 512);
 }
 
 static void test_bad_tokens(void)
@@ -97,6 +106,7 @@ int main(void)
     test_no_token();
     test_sign_in();
     test_bad_tokens();
+    test_long_token();
     if (g_failures) {
         printf("%d check(s) FAILED\n", g_failures);
         return 1;
