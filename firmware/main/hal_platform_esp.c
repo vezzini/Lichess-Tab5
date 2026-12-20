@@ -6,11 +6,13 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "nvs_flash.h"
+#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "hal_wifi";
@@ -23,6 +25,7 @@ static EventGroupHandle_t s_events;
 static int s_retries;
 static bool s_started;   /* netif + driver initialised */
 static bool s_running;   /* esp_wifi_start() done */
+static char s_ip[16];    /* "192.168.1.23" while connected */
 
 const char *hal_platform_name(void) { return "Tab5 (ESP32-P4)"; }
 
@@ -34,6 +37,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
         xEventGroupClearBits(s_events, BIT_CONNECTED);
+        s_ip[0] = '\0';
         if (s_retries++ < MAX_RETRIES) {
             ESP_LOGW(TAG, "disconnected (reason %d), retry %d", d->reason, s_retries);
             esp_wifi_connect();
@@ -44,6 +48,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *ip = data;
         ESP_LOGI(TAG, "got IP " IPSTR, IP2STR(&ip->ip_info.ip));
+        snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&ip->ip_info.ip));
         s_retries = 0;
         xEventGroupSetBits(s_events, BIT_CONNECTED);
     }
@@ -115,6 +120,15 @@ bool hal_wifi_connected(void)
 {
     return s_events && (xEventGroupGetBits(s_events) & BIT_CONNECTED);
 }
+
+bool hal_wifi_address(char *out, size_t len)
+{
+    if (!hal_wifi_connected() || !s_ip[0]) return false;
+    snprintf(out, len, "%s", s_ip);
+    return true;
+}
+
+uint32_t hal_random(void) { return esp_random(); }   /* hardware RNG (Wi-Fi is on) */
 
 int hal_battery_percent(void) { return -1; }   /* PMIC readout comes in M6 */
 

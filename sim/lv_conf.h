@@ -28,6 +28,7 @@
 #define LV_FONT_DEFAULT &lv_font_montserrat_14
 
 #define LV_USE_SNAPSHOT 1                 /* SIM_SCREENSHOT in sim/main.c */
+#define LV_USE_QRCODE 1                   /* the token setup page's address */
 
 #define LV_BUILD_EXAMPLES 0
 #define LV_USE_DEMO_WIDGETS 0

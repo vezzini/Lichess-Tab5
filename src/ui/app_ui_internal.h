@@ -31,6 +31,18 @@ typedef struct {
     lv_obj_t *start;
     lv_obj_t *cancel;
 
+    lv_obj_t *net_status;    /* bottom line; tap it for the lichess account box */
+
+    /* The lichess account box while it is open (else NULL). */
+    lv_obj_t *account;
+    lv_obj_t *account_who;   /* "Signed in as ..." */
+    lv_obj_t *account_url;   /* how to reach the setup page */
+    lv_obj_t *account_code;
+    lv_obj_t *account_qr;    /* QR code of the page with the code filled in */
+    lv_obj_t *account_state; /* waiting / checking / saved / refused */
+    lv_obj_t *account_close;
+    lv_obj_t *account_sign_out;
+
     /* "Resign this game?" while it is open (else NULL). */
     lv_obj_t *confirm;
     lv_obj_t *confirm_yes;

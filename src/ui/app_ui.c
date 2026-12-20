@@ -3,6 +3,7 @@
 #include "engine/engine_job.h"
 #include "games/game_store.h"
 #include "lichess/lichess_session.h"
+#include "setup/token_setup.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -21,7 +22,9 @@
  *   threads; the same timer polls it. The board is rebuilt from lichess's
  *   move list, two clocks show the time left, and Resign / Draw replace Undo.
  * - Games are saved as PGN (games/game_store.h) when they end and when a new
- *   game is started; a game keeps its file if it goes on after an undo. */
+ *   game is started; a game keeps its file if it goes on after an undo.
+ * - Tapping the network line opens the lichess account box: while it is open
+ *   a page on the local network takes a new token (setup/token_setup.h). */
 
 #define PANEL_TEXT   0xBABABA
 #define PANEL_MUTED  0x999999
@@ -361,11 +364,14 @@ static void poll_lichess(void)
     update_clocks();
 }
 
+static void poll_account(void);
+
 static void poll_timer(lv_timer_t *t)
 {
     (void)t;
     poll_engine();
     poll_lichess();
+    poll_account();
 }
 
 /* Leave the lichess game (for a new one): resign it, or abort it if it has
@@ -772,7 +778,7 @@ static void new_game_clicked(lv_event_t *e)
                                                                  : "Your lichess game will be resigned and saved.";
     else if (s_mode != MODE_LICHESS && cc_status(s_ui.game) == CC_ONGOING && cc_ply_count(s_ui.game) > 0)
         note = "The current game will be saved.";
-    else if (!lichess_account()) note = "lichess AI needs a lichess token (see the README).";
+    else if (!lichess_account()) note = "lichess AI needs a lichess token: tap the network line to add one.";
     if (note) {
         lv_obj_t *l = lv_label_create(content);
         lv_label_set_text(l, note);
@@ -785,6 +791,141 @@ static void new_game_clicked(lv_event_t *e)
     style_dialog_button(s_ui.start, 200, dialog_clicked, (void *)(uintptr_t)true);
     finish_footer(mb, s_ui.start);
     sync_dialog();
+}
+
+/* ---- the lichess account box -------------------------------------------- */
+
+static void account_who_text(void)
+{
+    const lichess_account_t *acc = lichess_account();
+    if (acc) lv_label_set_text_fmt(s_ui.account_who, "Signed in to lichess as %s.", acc->username);
+    else lv_label_set_text(s_ui.account_who, lichess_has_token() ? "Not signed in: the token did not work."
+                                                                  : "Not signed in: no lichess token.");
+    lv_obj_update_flag(s_ui.account_sign_out, LV_OBJ_FLAG_HIDDEN, !lichess_has_token());
+}
+
+static void poll_account(void)
+{
+    if (!s_ui.account) return;
+    lichess_account_t acc;
+    if (token_setup_apply(&acc)) {
+        char line[96];
+        snprintf(line, sizeof(line), "lichess.org reachable\nSigned in as %s", acc.username);
+        app_ui_set_status(line, true);
+        account_who_text();
+    }
+    token_setup_status_t st;
+    token_setup_status(&st);
+    uint32_t color = PANEL_TEXT;
+    const char *text = "";
+    char buf[192];
+    switch (st.state) {
+    case TOKEN_SETUP_WAITING:  text = "Waiting for the browser..."; color = PANEL_MUTED; break;
+    case TOKEN_SETUP_CHECKING: text = "Checking the token with lichess..."; break;
+    case TOKEN_SETUP_DONE:
+        snprintf(buf, sizeof(buf), "Saved: signed in as %s.", st.account.username);
+        text = buf;
+        color = ACCENT;
+        break;
+    case TOKEN_SETUP_FAILED:
+        snprintf(buf, sizeof(buf), "Not saved: %s.", st.message);
+        text = buf;
+        color = ERROR_RED;
+        break;
+    case TOKEN_SETUP_LOCKED:   text = "Too many wrong codes: close this box and open it again."; color = ERROR_RED; break;
+    default:                   text = st.message; color = ERROR_RED; break;
+    }
+    if (strcmp(lv_label_get_text(s_ui.account_state), text) != 0) lv_label_set_text(s_ui.account_state, text);
+    lv_obj_set_style_text_color(s_ui.account_state, lv_color_hex(color), 0);
+}
+
+static void account_close_box(void)
+{
+    token_setup_close();
+    poll_account();                                     /* a token accepted just now still counts */
+    lv_msgbox_close_async(s_ui.account);
+    s_ui.account = s_ui.account_who = s_ui.account_url = s_ui.account_code = s_ui.account_qr = NULL;
+    s_ui.account_state = s_ui.account_close = s_ui.account_sign_out = NULL;
+}
+
+static void account_button(lv_event_t *e)
+{
+    bool sign_out = (bool)(uintptr_t)lv_event_get_user_data(e);
+    if (sign_out) {
+        token_setup_sign_out();
+        app_ui_set_status("Not signed in to lichess", false);
+        account_who_text();
+        return;
+    }
+    account_close_box();
+}
+
+static void account_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_ui.account || s_ui.dialog || s_ui.confirm) return;
+    if (lichess_live()) {
+        lv_label_set_text(s_ui.saved, "Finish the lichess game first");
+        lv_obj_set_style_text_color(s_ui.saved, lv_color_hex(ERROR_RED), 0);
+        return;
+    }
+    lv_obj_t *mb = new_box("lichess account", 900);
+    s_ui.account = mb;
+    /* The text on the left, the QR code (the page with the code filled in) on the right. */
+    lv_obj_t *content = lv_msgbox_get_content(mb);
+    lv_obj_set_style_pad_hor(content, 16, 0);
+    lv_obj_set_style_pad_ver(content, 16, 0);
+    lv_obj_set_style_pad_column(content, 24, 0);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_t *text = lv_obj_create(content);
+    lv_obj_remove_style_all(text);
+    lv_obj_set_height(text, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(text, 1);
+    lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(text, 12, 0);
+
+    s_ui.account_who = lv_label_create(text);
+    lv_obj_set_width(s_ui.account_who, lv_pct(100));
+    lv_label_set_long_mode(s_ui.account_who, LV_LABEL_LONG_WRAP);
+    s_ui.account_url = lv_label_create(text);
+    lv_obj_set_width(s_ui.account_url, lv_pct(100));
+    lv_label_set_long_mode(s_ui.account_url, LV_LABEL_LONG_WRAP);
+    s_ui.account_code = lv_label_create(text);
+    lv_obj_set_style_text_font(s_ui.account_code, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_letter_space(s_ui.account_code, 6, 0);
+    s_ui.account_state = lv_label_create(text);
+    lv_obj_set_width(s_ui.account_state, lv_pct(100));
+    lv_label_set_long_mode(s_ui.account_state, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(s_ui.account_state, "");
+
+    s_ui.account_qr = lv_qrcode_create(content);
+    lv_qrcode_set_size(s_ui.account_qr, 230);
+    lv_qrcode_set_dark_color(s_ui.account_qr, lv_color_black());
+    lv_qrcode_set_light_color(s_ui.account_qr, lv_color_white());
+    lv_obj_set_style_border_color(s_ui.account_qr, lv_color_white(), 0);   /* the quiet zone */
+    lv_obj_set_style_border_width(s_ui.account_qr, 10, 0);
+
+    s_ui.account_sign_out = lv_msgbox_add_footer_button(mb, "Sign out");
+    s_ui.account_close = lv_msgbox_add_footer_button(mb, "Close");
+    style_dialog_button(s_ui.account_sign_out, 200, account_button, (void *)(uintptr_t)true);
+    style_dialog_button(s_ui.account_close, 200, account_button, (void *)(uintptr_t)false);
+    finish_footer(mb, s_ui.account_close);
+
+    if (token_setup_open()) {
+        token_setup_status_t st;
+        token_setup_status(&st);
+        lv_label_set_text_fmt(s_ui.account_url, "To set a token, scan the QR code with your phone, or open "
+                              "%s on the same network and enter:", st.url);
+        lv_label_set_text(s_ui.account_code, st.code);
+        lv_qrcode_update(s_ui.account_qr, st.qr_url, (uint32_t)strlen(st.qr_url));
+    } else {
+        lv_label_set_text(s_ui.account_url, "The token can be set from a browser once the Tab5 is on Wi-Fi.");
+        lv_obj_add_flag(s_ui.account_code, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_ui.account_qr, LV_OBJ_FLAG_HIDDEN);
+    }
+    account_who_text();
+    poll_account();
 }
 
 /* ---- layout ------------------------------------------------------------- */
@@ -903,7 +1044,14 @@ void app_ui_create(const char *platform_name)
     lv_label_set_text(s_ui.saved, "");
 
     s_net_status = panel_label(panel, FONT, PANEL_MUTED);
-    lv_label_set_text_fmt(s_net_status, "%s\nNetwork: checking...", platform_name);
+    s_ui.net_status = s_net_status;
+    lv_label_set_text_fmt(s_net_status, "%s\nNetwork: checking... " LV_SYMBOL_SETTINGS, platform_name);
+    lv_obj_add_flag(s_net_status, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(s_net_status, 8);
+    lv_obj_set_style_radius(s_net_status, 6, 0);
+    lv_obj_set_style_bg_color(s_net_status, lv_color_hex(BUTTON_BG), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(s_net_status, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(s_net_status, account_clicked, LV_EVENT_CLICKED, NULL);
 
     lv_timer_create(poll_timer, 100, NULL);
     update_panel();
@@ -912,6 +1060,6 @@ void app_ui_create(const char *platform_name)
 void app_ui_set_status(const char *text, bool ok)
 {
     if (!s_net_status) return;
-    lv_label_set_text(s_net_status, text);
+    lv_label_set_text_fmt(s_net_status, "%s " LV_SYMBOL_SETTINGS, text);   /* tap: lichess account */
     lv_obj_set_style_text_color(s_net_status, lv_color_hex(ok ? ACCENT : ERROR_RED), 0);
 }

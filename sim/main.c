@@ -5,6 +5,7 @@
 #include "app_ui.h"
 #include "engine/engine.h"
 #include "lichess/lichess.h"
+#include "setup/token_setup.h"
 #include "lvgl.h"
 #include <SDL2/SDL.h>
 #include <curl/curl.h>
@@ -53,18 +54,13 @@ static void save_screenshot(const char *path)
     lv_draw_buf_destroy(buf);
 }
 
-/* The lichess token: $LICHESS_TOKEN, else the first line of <files root>/token
- * (~/.tab5chess/token). Never printed. */
+/* The lichess token: $LICHESS_TOKEN, else the one saved by the setup page
+ * (<files root>/token, i.e. ~/.tab5chess/token). Never printed. */
 static void load_lichess_token(void)
 {
     const char *env = getenv("LICHESS_TOKEN");
-    if (env && *env) { lichess_set_token(env); return; }
-    char path[600], line[200] = "";
-    snprintf(path, sizeof(path), "%s/token", hal_storage_files_root());
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    if (fgets(line, sizeof(line), f)) lichess_set_token(line);
-    fclose(f);
+    if (env && *env) lichess_set_token(env);
+    else token_setup_load("");
 }
 
 int main(int argc, char **argv)

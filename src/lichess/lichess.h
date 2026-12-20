@@ -1,6 +1,6 @@
 // lichess.org API client, on top of hal/http_client.h. Shared by the firmware
-// and the simulator (no ESP-IDF headers). M3 step 1: the token and the
-// sign-in check; challenges, the game stream and moves follow.
+// and the simulator (no ESP-IDF headers): the token and the sign-in check.
+// Games are in lichess_game.h and lichess_session.h.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -28,6 +28,14 @@ typedef struct {
  *  false with a short reason for the screen in err (also when the token is
  *  valid but a scope is missing: *acc is still filled then). */
 bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len);
+
+/** Blocking. The same check for another token, without changing the one in
+ *  use (lichess_set_token) or the signed-in account. */
+bool lichess_check_token(const char *token, lichess_account_t *acc, char *err, size_t err_len);
+
+/** Switch to a token that lichess_check_token accepted, signed in as *acc
+ *  (NULL: not signed in). "" signs out. */
+void lichess_use_token(const char *token, const lichess_account_t *acc);
 
 /** The signed-in account after a successful lichess_sign_in, else NULL. */
 const lichess_account_t *lichess_account(void);

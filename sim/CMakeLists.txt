@@ -73,17 +73,28 @@ target_include_directories(lichess PUBLIC ${SHARED})
 target_compile_options(lichess PRIVATE -Wall -Wextra)
 target_link_libraries(lichess PUBLIC cjson chess_core pthread)
 
+# Wi-Fi stubs, randomness and the setup page's web server (localhost only).
+add_library(hal_platform_sim STATIC hal_platform_sim.c hal_web_sim.c)
+target_include_directories(hal_platform_sim PUBLIC ${SHARED})
+target_compile_options(hal_platform_sim PRIVATE -Wall -Wextra)
+target_link_libraries(hal_platform_sim PUBLIC pthread)
+
+# Setting the lichess token from a browser.
+add_library(setup STATIC ${SHARED}/setup/token_setup.c)
+target_include_directories(setup PUBLIC ${SHARED})
+target_compile_options(setup PRIVATE -Wall -Wextra)
+target_link_libraries(setup PUBLIC lichess hal_storage_sim hal_platform_sim pthread)
+
 # The screen (board + side panel), shared with the firmware.
 add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
 target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
 target_compile_definitions(app_ui PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(app_ui PRIVATE -Wall -Wextra)
-target_link_libraries(app_ui PUBLIC board_view game_store engine lichess chess_core lvgl)
+target_link_libraries(app_ui PUBLIC board_view game_store engine lichess setup chess_core lvgl)
 
 add_executable(lichess_tab5_sim
     main.c
     hal_display_sdl.c
-    hal_platform_sim.c
     ${SHARED}/net/net_check.c
 )
 target_include_directories(lichess_tab5_sim PRIVATE ${SHARED} ${SHARED}/ui)
@@ -137,6 +148,14 @@ target_include_directories(lichess_game_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_compile_options(lichess_game_test PRIVATE -Wall -Wextra)
 target_link_libraries(lichess_game_test PRIVATE lichess)
 add_test(NAME lichess_game COMMAND lichess_game_test)
+
+add_executable(token_setup_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/token_setup_test.c
+                                ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                                ${SHARED}/net/line_buffer.c)
+target_include_directories(token_setup_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(token_setup_test PRIVATE -Wall -Wextra)
+target_link_libraries(token_setup_test PRIVATE setup)
+add_test(NAME token_setup COMMAND token_setup_test)
 
 add_executable(line_buffer_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/line_buffer_test.c ${SHARED}/net/line_buffer.c)
 target_include_directories(line_buffer_test PRIVATE ${SHARED})

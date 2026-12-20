@@ -42,11 +42,10 @@ static bool has_scope(const char *scopes, const char *want)
     return false;
 }
 
-bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len)
+bool lichess_check_token(const char *token, lichess_account_t *acc, char *err, size_t err_len)
 {
     memset(acc, 0, sizeof(*acc));
-    s_signed_in = false;
-    if (!lichess_has_token()) {
+    if (!token || !token[0]) {
         snprintf(err, err_len, "no lichess token set");
         return false;
     }
@@ -59,10 +58,10 @@ bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len)
 
     /* 1. The token's scopes and user: {"<token>": {"scopes": "...", "userId": "..."}},
      *    or {"<token>": null} if lichess does not know it. */
-    int status = hal_http_request("POST", LICHESS_URL "/api/token/test", NULL, "text/plain", s_token,
+    int status = hal_http_request("POST", LICHESS_URL "/api/token/test", NULL, "text/plain", token,
                                   reply, REPLY_MAX, TIMEOUT_MS);
     cJSON *root = status == 200 ? cJSON_Parse(reply) : NULL;
-    cJSON *info = root ? cJSON_GetObjectItemCaseSensitive(root, s_token) : NULL;
+    cJSON *info = root ? cJSON_GetObjectItemCaseSensitive(root, token) : NULL;
     if (status < 0) {
         snprintf(err, err_len, "lichess.org did not answer");
     } else if (status != 200 || !root) {
@@ -82,7 +81,7 @@ bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len)
 
     /* 2. The username as the player wrote it (userId is lower case). */
     if (ok) {
-        status = hal_http_request("GET", LICHESS_URL "/api/account", s_token, NULL, NULL, reply, REPLY_MAX,
+        status = hal_http_request("GET", LICHESS_URL "/api/account", token, NULL, NULL, reply, REPLY_MAX,
                                   TIMEOUT_MS);
         root = status == 200 ? cJSON_Parse(reply) : NULL;
         const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "username"));
@@ -98,7 +97,23 @@ bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len)
                  acc->challenge_write ? "" : "challenge:write");
         return false;
     }
+    return true;
+}
+
+bool lichess_sign_in(lichess_account_t *acc, char *err, size_t err_len)
+{
+    s_signed_in = false;
+    if (!lichess_check_token(s_token, acc, err, err_len)) return false;
     s_account = *acc;
     s_signed_in = true;
     return true;
+}
+
+void lichess_use_token(const char *token, const lichess_account_t *acc)
+{
+    lichess_set_token(token);
+    if (acc && lichess_has_token()) {
+        s_account = *acc;
+        s_signed_in = true;
+    }
 }

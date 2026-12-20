@@ -9,6 +9,7 @@ idf_component_register(
         "hal_platform_esp.c"
         "hal_http_esp.c"
         "hal_storage_esp.c"
+        "hal_web_esp.c"
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"
         "${SHARED}/net/line_buffer.c"
@@ -20,6 +21,7 @@ idf_component_register(
         "${SHARED}/lichess/lichess.c"
         "${SHARED}/lichess/lichess_game.c"
         "${SHARED}/lichess/lichess_session.c"
+        "${SHARED}/setup/token_setup.c"
         ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"
 )

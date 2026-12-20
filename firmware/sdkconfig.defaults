@@ -58,4 +58,6 @@ CONFIG_LV_LOG_PRINTF=y
 # like the simulator. The builtin 64 KB pool runs out with the board, the move
 # list and a message box, and LVGL then hangs in its malloc assert.
 CONFIG_LV_USE_CLIB_MALLOC=y
+# The token setup page's address as a QR code (src/ui/app_ui.c).
+CONFIG_LV_USE_QRCODE=y
 CONFIG_LV_USE_PERF_MONITOR=n

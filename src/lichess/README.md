@@ -9,11 +9,24 @@ and fetched by `sim/CMakeLists.txt` for the simulator.
 - `lichess_set_token`: the personal API token. It needs the scopes
   `board:play` and `challenge:write`; you can create one at
   https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:write&description=Lichess-Tab5
-  - On the Tab5: menuconfig → Lichess-Tab5 → lichess API token. It is kept
-    in the git-ignored `firmware/sdkconfig`, and in the firmware image in
-    plain text until M6 (encrypted NVS).
-  - In the simulator: `$LICHESS_TOKEN`, otherwise the first line of
-    `~/.tab5chess/token`.
+  - From a browser (M3 step 6, `src/setup/token_setup.c`): tap the network
+    line at the bottom right of the screen. The "lichess account" box shows
+    an address (http://<the Tab5's IP>/; http://localhost:8080/ in the
+    simulator), a 6-digit code and a QR code. Scan the QR code with a phone
+    (it opens the page with the code filled in), or open the address on a
+    computer on the same network and type the code. The page links to
+    lichess's token form with the scopes ticked; a browser that is not
+    logged in to lichess takes the "Log in" link, which returns to the form.
+    Then paste the token. The Tab5 checks the
+    token with lichess, saves it (NVS on the Tab5, `~/.tab5chess/token` in
+    the simulator) and signs in. The page runs only while the box is open,
+    and it locks after 5 wrong codes. It is plain HTTP, so the token crosses
+    the local network unencrypted. Sign out in the same box.
+  - At build time, as a fallback: menuconfig → Lichess-Tab5 → lichess API
+    token, kept in the git-ignored `firmware/sdkconfig`. A token saved from
+    the browser comes first. Either way the token is stored in plain text
+    until M6 (encrypted NVS).
+  - In the simulator `$LICHESS_TOKEN` comes before the saved token.
 - `lichess_sign_in`: `POST /api/token/test` (is the token valid, and which
   scopes does it have?), then `GET /api/account` (the username as written).
   At start-up the panel shows "Signed in as <name>" or the reason it can't.
@@ -62,6 +75,6 @@ Tests: `tests/app_ui_test.c` plays a game against a scripted lichess stream.
 
 ## Next (M3)
 
-- Step 5: a game on the Tab5.
+- Step 6: the token from a browser (above) on the Tab5.
 
 After that, the event stream, seeks, puzzles, TV and cloud eval (M4–M5).

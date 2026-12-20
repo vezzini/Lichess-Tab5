@@ -10,6 +10,7 @@
 #include "engine/engine_job.h"
 #include "fake_http.h"
 #include "lichess/lichess_session.h"
+#include "setup/token_setup.h"
 #include "lv_test_harness.h"
 #include <string.h>
 #include <time.h>
@@ -489,11 +490,63 @@ static void test_leave_lichess(void)
     fake_http_live_close(200);
 }
 
+/* The lichess account box: a browser sets the token while it is open. */
+static const char *label(lv_obj_t *l) { return lv_label_get_text(l); }
+static bool account_saved(void) { return strncmp(label(ui->account_state), "Saved:", 6) == 0; }
+
+static void test_account_box(void)
+{
+    tap_obj(ui->net_status);
+    CHECK(ui->account != NULL);
+    if (!ui->account) return;
+    CHECK(strcmp(label(ui->account_who), "Signed in to lichess as Tab5Tester.") == 0);
+    CHECK(strstr(label(ui->account_url), "http://localhost:18472/") != NULL);
+    token_setup_status_t st;
+    token_setup_status(&st);
+    CHECK(strcmp(label(ui->account_code), st.code) == 0 && strlen(st.code) == 6);
+    CHECK(ui->account_qr && !hidden(ui->account_qr));
+    run(150);
+    CHECK(strcmp(label(ui->account_state), "Waiting for the browser...") == 0);
+    run(500);
+    shot("12_account");
+
+    /* The browser (on another thread in real life) sends a new token. */
+    fake_http_reset();
+    fake_http_reply(200, "{\"lip_OtherToken987\":{\"scopes\":\"board:play,challenge:write\",\"userId\":\"other\"}}");
+    fake_http_reply(200, "{\"id\":\"other\",\"username\":\"Other\"}");
+    char body[64], out[8192];
+    const char *type;
+    snprintf(body, sizeof(body), "code=%s&token=lip_OtherToken987", st.code);
+    CHECK(token_setup_handle("POST", "/token", body, out, sizeof(out), &type, NULL) == 200);
+    g_want = NULL;
+    CHECK(wait_until(account_saved));
+    CHECK(strcmp(label(ui->account_state), "Saved: signed in as Other.") == 0);
+    CHECK(strcmp(label(ui->account_who), "Signed in to lichess as Other.") == 0);
+    CHECK(strcmp(lichess_token(), "lip_OtherToken987") == 0);
+    CHECK(strstr(label(ui->net_status), "Signed in as Other") != NULL);
+    shot("13_account_saved");
+
+    tap_obj(ui->account_sign_out);
+    CHECK(!lichess_has_token() && lichess_account() == NULL);
+    CHECK(strcmp(label(ui->account_who), "Not signed in: no lichess token.") == 0);
+    CHECK(hidden(ui->account_sign_out));
+    tap_obj(ui->account_close);
+    run(50);
+    CHECK(ui->account == NULL);
+    CHECK(token_setup_handle("GET", "/", "", out, sizeof(out), &type, NULL) == 503);   /* page closed */
+
+    tap_obj(ui->new_game);                              /* signed out: no lichess AI */
+    CHECK(disabled(ui->opponent[2]));
+    tap_obj(ui->cancel);
+    run(50);
+}
+
 int main(void)
 {
     char dir[] = "/tmp/app_ui_test.XXXXXX";
     CHECK(mkdtemp(dir) != NULL);
     setenv("TAB5_DATA_DIR", dir, 1);
+    setenv("SIM_WEB_PORT", "18472", 1);                 /* the account box's page */
     CHECK(hal_storage_init());
 
     engine_job_seed(1);
@@ -513,6 +566,7 @@ int main(void)
     test_lichess_needs_sign_in();
     test_vs_lichess();
     test_leave_lichess();
+    test_account_box();
 
     char cmd[600];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
