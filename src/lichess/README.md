@@ -154,8 +154,24 @@ the simulator so far.
   anything that starts a game (the feed is closed then). Nothing is saved.
 - The move list starts with "..." when black moves first (a puzzle, TV).
 
-Tests: `tests/lichess_puzzle_test.c`, `tests/lichess_tv_test.c`, and a
-puzzle and TV in `tests/app_ui_test.c`.
+- `lichess_eval.h` (step 3): lichess's cloud eval (`/api/cloud-eval`,
+  without the token) as an `engine_provider_t`: instant and deep, but only
+  for positions someone analysed on lichess (404 otherwise). The UI puts it
+  in front of Stockfish (`engine_fallback_t`, no skipping after a 404), so
+  every position gets an answer. `src/engine/engine_eval.h` runs the
+  questions on their own thread, apart from the computer opponent's
+  `engine_job`: only the newest position counts, at most one request a second.
+- The eval bar (menu: "Eval bar: on/off", saved as "evalbar"; off at first)
+  and Hint (the Draw button's place) in games against a friend or the
+  computer only: never in lichess games (fair play), puzzles (they have their
+  own hint) or TV. The bar shows lichess's winning chances for the score
+  (from white's side, white's share from white's end of the board) and the
+  score: "+0.3", "#-2"; after the game the result. A hint marks the move in
+  blue and names it, with its source and depth; the next move clears it.
 
-Next: the eval bar and hints (cloud eval), game review.
+Tests: `tests/lichess_puzzle_test.c`, `tests/lichess_tv_test.c`,
+`tests/analysis_test.c`, and a puzzle, TV and the analysis in
+`tests/app_ui_test.c`.
+
+Next: game review of saved games.
 

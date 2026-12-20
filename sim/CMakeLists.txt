@@ -60,7 +60,8 @@ target_link_libraries(game_store PUBLIC chess_core hal_storage_sim)
 add_library(hal_http_sim STATIC hal_http_curl.c ${SHARED}/net/line_buffer.c)
 target_include_directories(hal_http_sim PUBLIC ${SHARED})
 target_link_libraries(hal_http_sim PUBLIC CURL::libcurl)
-add_library(engine STATIC ${SHARED}/engine/engine.c ${SHARED}/engine/engine_job.c)
+add_library(engine STATIC ${SHARED}/engine/engine.c ${SHARED}/engine/engine_job.c
+                           ${SHARED}/engine/engine_eval.c)
 target_include_directories(engine PUBLIC ${SHARED})
 target_compile_options(engine PRIVATE -Wall -Wextra)
 target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
@@ -71,7 +72,7 @@ add_library(lichess STATIC ${SHARED}/lichess/lichess.c ${SHARED}/lichess/lichess
                            ${SHARED}/lichess/lichess_session.c ${SHARED}/lichess/lichess_events.c
                            ${SHARED}/lichess/lichess_seek.c
                            ${SHARED}/lichess/lichess_challenge.c ${SHARED}/lichess/lichess_puzzle.c
-                           ${SHARED}/lichess/lichess_tv.c)
+                           ${SHARED}/lichess/lichess_tv.c ${SHARED}/lichess/lichess_eval.c)
 target_include_directories(lichess PUBLIC ${SHARED})
 target_compile_options(lichess PRIVATE -Wall -Wextra)
 target_link_libraries(lichess PUBLIC cjson chess_core pthread)
@@ -175,6 +176,15 @@ target_include_directories(lichess_tv_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.
 target_compile_options(lichess_tv_test PRIVATE -Wall -Wextra)
 target_link_libraries(lichess_tv_test PRIVATE lichess)
 add_test(NAME lichess_tv COMMAND lichess_tv_test)
+
+# The analysis: lichess's cloud eval, Stockfish behind it, the runner.
+add_executable(analysis_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/analysis_test.c
+                             ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                             ${SHARED}/net/line_buffer.c)
+target_include_directories(analysis_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(analysis_test PRIVATE -Wall -Wextra)
+target_link_libraries(analysis_test PRIVATE lichess engine)
+add_test(NAME analysis COMMAND analysis_test)
 
 add_executable(token_setup_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/token_setup_test.c
                                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c

@@ -63,6 +63,9 @@ typedef struct {
     lv_obj_t *net_status;    /* bottom line: Wi-Fi, lichess.org, the account */
 
     /* The menu while it is open (else NULL). */
+    lv_obj_t *eval_bar;          /* hidden unless on (menu) in a game against a friend or the computer */
+    lv_obj_t *eval_white;
+    lv_obj_t *eval_label;
     lv_obj_t *menu;
     lv_obj_t *menu_new;
     lv_obj_t *menu_daily;
@@ -70,6 +73,7 @@ typedef struct {
     lv_obj_t *menu_tv;
     lv_obj_t *menu_wifi;
     lv_obj_t *menu_account;
+    lv_obj_t *menu_eval;
     lv_obj_t *menu_close;
 
     /* The Wi-Fi box while it is open (else NULL). */

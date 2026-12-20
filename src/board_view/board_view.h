@@ -33,6 +33,10 @@ void board_view_refresh(board_view_t *bv);
  *  move until the game has one of its own; -1, -1 for none. */
 void board_view_set_move_before(board_view_t *bv, int from, int to);
 
+/** Mark a suggested move (a hint) in blue; -1, -1 clears it. */
+void board_view_set_hint(board_view_t *bv, int from, int to);
+void board_view_hint(const board_view_t *bv, int *from, int *to);
+
 void board_view_set_flipped(board_view_t *bv, bool flipped);   /* true: black at the bottom */
 bool board_view_flipped(const board_view_t *bv);
 

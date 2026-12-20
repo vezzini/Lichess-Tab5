@@ -18,6 +18,7 @@ idf_component_register(
         "${SHARED}/games/game_store.c"
         "${SHARED}/engine/engine.c"
         "${SHARED}/engine/engine_job.c"
+        "${SHARED}/engine/engine_eval.c"
         "${SHARED}/lichess/lichess.c"
         "${SHARED}/lichess/lichess_game.c"
         "${SHARED}/lichess/lichess_session.c"
@@ -26,6 +27,7 @@ idf_component_register(
         "${SHARED}/lichess/lichess_challenge.c"
         "${SHARED}/lichess/lichess_puzzle.c"
         "${SHARED}/lichess/lichess_tv.c"
+        "${SHARED}/lichess/lichess_eval.c"
         "${SHARED}/setup/token_setup.c"
         "${SHARED}/setup/wifi_setup.c"
         ${PIECE_IMAGES}

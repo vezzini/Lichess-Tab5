@@ -11,6 +11,7 @@
 #include "fake_http.h"
 #include "lichess/lichess_session.h"
 #include "lichess/lichess_tv.h"
+#include "engine/engine_eval.h"
 #include "setup/token_setup.h"
 #include "setup/wifi_setup.h"
 #include "lv_test_harness.h"
@@ -952,6 +953,66 @@ static void test_tv(void)
     CHECK(status_is("White to move") && !hidden(ui->undo) && hidden(ui->clocks));
 }
 
+/* lichess's cloud eval for the start position (from its API description),
+ * and Stockfish's answer for a position lichess does not have. */
+#define CLOUD_START \
+    "{\"fen\":\"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -\",\"knodes\":13683," \
+    "\"depth\":22,\"pvs\":[{\"moves\":\"e2e4 c7c5 c2c3 g8f6 e4e5 f6d5 d2d4\",\"cp\":18}]}"
+#define CHESSAPI_C5 "{\"type\":\"bestmove\",\"move\":\"c7c5\",\"depth\":14,\"eval\":-1.5,\"mate\":null}"
+#define NO_CLOUD "{\"error\":\"No cloud evaluation available for that position\"}"
+
+static bool eval_shown(void) { return strcmp(lv_label_get_text(ui->eval_label), "+0.2") == 0; }
+static bool eval_black(void) { return strcmp(lv_label_get_text(ui->eval_label), "-1.5") == 0; }
+static bool hint_shown(void) { return strstr(lv_label_get_text(ui->status), "Hint:") != NULL; }
+
+static void test_analysis(void)
+{
+    new_game(0, 0, 1);                                  /* a friend game */
+    CHECK(hidden(ui->eval_bar));                        /* off until asked for */
+
+    /* Hint: lichess's cloud knows the start position. */
+    fake_http_reset();
+    fake_http_reply_for("/api/cloud-eval", 200, CLOUD_START);
+    tap_obj(ui->draw);
+    CHECK(wait_until(hint_shown));
+    CHECK(status_is("White to move\nHint: e4 (lichess cloud, depth 22)."));
+    int from, to;
+    board_view_hint(ui->board, &from, &to);
+    CHECK(from == CC_SQ(4, 1) && to == CC_SQ(4, 3));
+    CHECK(fake_http_find("/api/cloud-eval")->bearer[0] == '\0');   /* anonymous */
+    run(200);
+    shot("27_hint");
+
+    /* The eval bar, from the menu: the same answer, no new request. */
+    open_menu();
+    if (!ui->menu) return;
+    CHECK(strcmp(button_text(ui->menu_eval), "Eval bar: off") == 0);
+    run(200);
+    shot("29_menu_eval");
+    tap_obj(ui->menu_eval);
+    CHECK(wait_until(menu_closed));
+    CHECK(!hidden(ui->eval_bar) && wait_until(eval_shown));
+    CHECK(fake_http_count() == 1);
+
+    /* A move: the hint goes, the bar follows (Stockfish, as lichess has nothing). */
+    fake_http_reply_for("/api/cloud-eval", 404, NO_CLOUD);
+    fake_http_reply_for("chess-api.com", 200, CHESSAPI_C5);
+    play("d2d4");
+    CHECK(status_is("Black to move"));
+    board_view_hint(ui->board, &from, &to);
+    CHECK(from == -1 && to == -1);
+    CHECK(wait_until(eval_black));
+    run(200);
+    shot("28_eval_bar");
+
+    /* Not in lichess games or puzzles: the bar goes away. Off again for the rest. */
+    open_menu();
+    if (!ui->menu) return;
+    CHECK(strcmp(button_text(ui->menu_eval), "Eval bar: on") == 0);
+    tap_obj(ui->menu_eval);
+    CHECK(wait_until(menu_closed) && hidden(ui->eval_bar));
+}
+
 static void test_puzzle(void)
 {
     /* The puzzle of the day. */
@@ -1011,7 +1072,8 @@ static void test_puzzle(void)
 
     /* Back to a game: the buttons are a game's again. */
     new_game(0, 0, 1);
-    CHECK(status_is("White to move") && !hidden(ui->undo) && hidden(ui->resign) && hidden(ui->draw));
+    CHECK(status_is("White to move") && !hidden(ui->undo) && hidden(ui->resign));
+    CHECK(!hidden(ui->draw) && strcmp(button_text(ui->draw), "Hint") == 0);
 }
 
 /* Wi-Fi from the menu (the simulator's fake networks: SIM_WIFI_FAKE). */
@@ -1160,6 +1222,7 @@ int main(void)
     CHECK(hal_storage_init());
 
     engine_job_seed(1);
+    engine_eval_set_interval_ms(0);
     harness_init();
     app_ui_create("Test");
     ui = app_ui_handles();
@@ -1181,6 +1244,7 @@ int main(void)
     test_resume();
     test_puzzle();
     test_tv();
+    test_analysis();
     test_wifi();
     test_account_box();
 

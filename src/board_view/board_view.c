@@ -18,6 +18,7 @@
 #define COLOR_DARK      0xB58863
 #define COLOR_LASTMOVE  0x9BC700     /* mixed in at ~41 % */
 #define COLOR_SELECTED  0x14551E     /* mixed in at 50 % */
+#define COLOR_HINT      0x2F7FD8     /* mixed in at ~55 % */
 #define COLOR_CHECK     0xE0281E     /* mixed in at ~55 % */
 #define COLOR_MOVE_HINT 0x14551E     /* dots and capture rings, 50 % opacity */
 
@@ -39,6 +40,7 @@ struct board_view {
 
     int selected;                /* square or -1 */
     int before_from, before_to;  /* the move before the game's start position, or -1 */
+    int hint_from, hint_to;      /* a suggested move, or -1 */
     uint64_t targets;
 
     /* current press */
@@ -138,6 +140,7 @@ static void redraw(board_view_t *bv)
             lv_color_t base = lv_color_hex(light ? COLOR_LIGHT : COLOR_DARK);
             lv_color_t bg = base;
             if (sq == last_from || sq == last_to) bg = lv_color_mix(lv_color_hex(COLOR_LASTMOVE), base, 105);
+            if (sq == bv->hint_from || sq == bv->hint_to) bg = lv_color_mix(lv_color_hex(COLOR_HINT), base, 140);
             if (sq == bv->selected)               bg = lv_color_mix(lv_color_hex(COLOR_SELECTED), base, 128);
             if (sq == check_sq)                   bg = lv_color_mix(lv_color_hex(COLOR_CHECK), base, 140);
             lv_obj_set_style_bg_color(c->bg, bg, 0);
@@ -393,6 +396,7 @@ board_view_t *board_view_create(lv_obj_t *parent, cc_game_t *game)
     bv->input_enabled = true;
     bv->selected = -1;
     bv->before_from = bv->before_to = -1;
+    bv->hint_from = bv->hint_to = -1;
     bv->press_from = -1;
     bv->press_target = -1;
 
@@ -502,4 +506,18 @@ void board_view_set_move_before(board_view_t *bv, int from, int to)
     bv->before_from = from;
     bv->before_to = to;
     redraw(bv);
+}
+
+void board_view_set_hint(board_view_t *bv, int from, int to)
+{
+    if (bv->hint_from == from && bv->hint_to == to) return;
+    bv->hint_from = from;
+    bv->hint_to = to;
+    redraw(bv);
+}
+
+void board_view_hint(const board_view_t *bv, int *from, int *to)
+{
+    *from = bv->hint_from;
+    *to = bv->hint_to;
 }
