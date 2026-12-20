@@ -10,6 +10,7 @@
 #include "engine/engine_job.h"
 #include "fake_http.h"
 #include "lichess/lichess_session.h"
+#include "lichess/lichess_tv.h"
 #include "setup/token_setup.h"
 #include "setup/wifi_setup.h"
 #include "lv_test_harness.h"
@@ -886,6 +887,71 @@ static void open_menu(void)
     run(100);                                           /* laid out before a tap */
 }
 
+/* lichess TV lines (from the real feed, the players renamed). */
+#define TV_FEATURED(id, orient, fen) \
+    "{\"t\":\"featured\",\"d\":{\"id\":\"" id "\",\"orientation\":\"" orient "\",\"players\":[" \
+    "{\"color\":\"white\",\"user\":{\"name\":\"WhiteOne\",\"title\":\"GM\",\"id\":\"whiteone\"},\"rating\":2643,\"seconds\":40}," \
+    "{\"color\":\"black\",\"user\":{\"name\":\"BlackOne\",\"id\":\"blackone\"},\"rating\":2741,\"seconds\":34}]," \
+    "\"fen\":\"" fen "\"}}"
+#define TV_MOVE(fen, lm, wc, bc) \
+    "{\"t\":\"fen\",\"d\":{\"fen\":\"" fen "\",\"lm\":\"" lm "\",\"wc\":" #wc ",\"bc\":" #bc "}}"
+
+static bool tv_moved_once(void) { return cc_ply_count(ui->game) == 1; }
+static bool tv_moved_twice(void) { return cc_ply_count(ui->game) == 2; }
+static bool tv_jumped(void) { return cc_ply_count(ui->game) == 0 && board_view_flipped(ui->board) == false; }
+static bool tv_off(void) { return lichess_tv_state(NULL, 0) == LICHESS_TV_OFF; }
+
+static void test_tv(void)
+{
+    fake_http_live_open("/api/tv/feed");
+    open_menu();
+    if (!ui->menu) return;
+    tap_obj(ui->menu_tv);
+    CHECK(wait_until(menu_closed));
+    CHECK(wait_status("Connecting to lichess TV..."));
+    CHECK(fake_http_find("/api/tv/feed")->bearer[0] == '\0');   /* anonymous */
+
+    /* The featured game, black to move: "..." opens the move list. */
+    fake_http_live_push_to("/api/tv/feed", TV_FEATURED("TvGame01", "black",
+                           "r4rk1/1b2bp2/p3n2p/1p1R1Qp1/6N1/8/PPP2RPP/6K1 b - - 0 23"));
+    CHECK(wait_status("lichess TV: the featured game.\nThe next one follows when it ends."));
+    CHECK(board_view_flipped(ui->board) && cc_ply_count(ui->game) == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_name[0]), "GM WhiteOne") == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_name[1]), "BlackOne") == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_rating[1]), "2741") == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_time[0]), "0:40") == 0);    /* white waits */
+    CHECK(!hidden(ui->clocks) && hidden(ui->undo) && hidden(ui->resign) && hidden(ui->draw));
+    tap_point(centre_of("e6"));                         /* black's knight: only watching */
+    CHECK(board_view_selected(ui->board) == -1);
+
+    fake_http_live_push_to("/api/tv/feed", TV_MOVE("r4rk1/4bp2/p3n2p/1p1b1Qp1/6N1/8/PPP2RPP/6K1 w - - 0 24",
+                                                   "b7d5", 40, 31));
+    CHECK(wait_until(tv_moved_once));
+    fake_http_live_push_to("/api/tv/feed", TV_MOVE("r4rk1/4bp2/p3n2p/1p1Q2p1/6N1/8/PPP2RPP/6K1 b - - 0 24",
+                                                   "f5d5", 35, 31));
+    CHECK(wait_until(tv_moved_twice));
+    CHECK(cell_is(0, 0, "23.") && cell_is(0, 1, "...") && cell_is(0, 2, "Bxd5"));
+    CHECK(cell_is(1, 0, "24.") && cell_is(1, 1, "Qxd5") && cell_is(1, 2, ""));
+    CHECK(strcmp(lv_label_get_text(ui->clock_time[0]), "0:35") == 0);    /* white waits again */
+    run(300);
+    shot("26_tv");
+
+    /* The next game: it replaces the board and the list. */
+    fake_http_live_push_to("/api/tv/feed", TV_FEATURED("TvGame02", "white",
+                           "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"));
+    CHECK(wait_until(tv_jumped));
+    CHECK(lv_obj_get_child_count(ui->moves) == 0);
+
+    /* The connection drops: TV says so, and connects again. */
+    fake_http_live_close_to("/api/tv/feed", -1);
+    CHECK(wait_status("lichess TV: connection to lichess lost.\nConnecting again..."));
+
+    /* A new game ends TV. */
+    new_game(0, 0, 1);
+    CHECK(wait_until(tv_off));
+    CHECK(status_is("White to move") && !hidden(ui->undo) && hidden(ui->clocks));
+}
+
 static void test_puzzle(void)
 {
     /* The puzzle of the day. */
@@ -1114,6 +1180,7 @@ int main(void)
     test_challenges();
     test_resume();
     test_puzzle();
+    test_tv();
     test_wifi();
     test_account_box();
 

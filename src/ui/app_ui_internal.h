@@ -67,6 +67,7 @@ typedef struct {
     lv_obj_t *menu_new;
     lv_obj_t *menu_daily;
     lv_obj_t *menu_puzzle;
+    lv_obj_t *menu_tv;
     lv_obj_t *menu_wifi;
     lv_obj_t *menu_account;
     lv_obj_t *menu_close;

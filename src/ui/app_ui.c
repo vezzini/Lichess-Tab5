@@ -6,6 +6,7 @@
 #include "lichess/lichess_challenge.h"
 #include "lichess/lichess_events.h"
 #include "lichess/lichess_puzzle.h"
+#include "lichess/lichess_tv.h"
 #include "lichess/lichess_seek.h"
 #include "lichess/lichess_session.h"
 #include "setup/token_setup.h"
@@ -49,7 +50,7 @@
 #define FONT         (&lv_font_montserrat_28)
 
 /* The first OPPONENTS are the new-game dialog's opponents, in its order. */
-typedef enum { MODE_FRIEND, MODE_COMPUTER, MODE_LICHESS, MODE_ONLINE, MODE_PUZZLE } game_mode_t;
+typedef enum { MODE_FRIEND, MODE_COMPUTER, MODE_LICHESS, MODE_ONLINE, MODE_PUZZLE, MODE_TV } game_mode_t;
 #define OPPONENTS 4
 typedef enum { PICK_WHITE, PICK_RANDOM, PICK_BLACK } color_pick_t;
 
@@ -112,6 +113,11 @@ static bool s_pz_showing;                   /* playing the rest of the solution 
 static uint32_t s_pz_next_at;               /* when lichess's reply (or the next shown move) comes; 0 none */
 static char s_pz_msg[128];                  /* feedback, or why there is no puzzle */
 static bool s_pz_msg_bad;
+/* lichess TV (MODE_TV): the latest from the feed. */
+static lichess_tv_t s_tv;
+static unsigned s_tv_seen;
+static uint32_t s_tv_at;                    /* lv_tick when s_tv arrived (for the clocks) */
+static char s_tv_game[LICHESS_GAME_ID_MAX]; /* the game on the board */
 /* The bar under the move list: an offer from the opponent, ours, or that the
  * opponent left (with lichess's countdown to claiming the win). */
 typedef enum { OFFER_NONE, OFFER_GONE, OFFER_TAKEBACK, OFFER_DRAW, OFFER_MY_TAKEBACK, OFFER_MY_DRAW } offer_t;
@@ -138,6 +144,7 @@ void app_ui_set_engine(const engine_provider_t *engine) { s_engine = engine ? en
 static void update_panel(void);
 static void update_offer(void);
 static void poll_puzzle(void);
+static void poll_tv(void);
 static void poll_wifi(void);
 static void menu_button_clicked(lv_event_t *e);
 static void close_challenge_box(void);
@@ -179,8 +186,9 @@ const char *app_ui_move_cell(int row, int col)
 
 /* Bring the list in line with the game: rows are only added or removed at the
  * end, so only the last two rows can have changed (a lichess resync can change
- * more: then `all` redoes every row). Games start from the standard position
- * (cc_new / cc_reset), so white's move opens every row. */
+ * more: then `all` redoes every row). White's move opens every row; a game
+ * from a position with black to move (a puzzle, lichess TV) starts with "..."
+ * in white's column. */
 static void sync_moves_from(bool all)
 {
     if (s_current) {
@@ -188,19 +196,22 @@ static void sync_moves_from(bool all)
         s_current = NULL;
     }
     int n = cc_ply_count(s_ui.game);
-    int rows = (n + 1) / 2;
+    bool black_first = (cc_side_to_move(s_ui.game) == CC_BLACK) == (n % 2 == 0);
+    int skip = black_first ? 1 : 0;              /* cells before the first move */
+    int rows = n ? (n + skip + 1) / 2 : 0;
     while ((int)lv_obj_get_child_count(s_ui.moves) > rows) lv_obj_delete(lv_obj_get_child(s_ui.moves, -1));
     while ((int)lv_obj_get_child_count(s_ui.moves) < rows) add_row();
 
     for (int r = all ? 0 : rows >= 2 ? rows - 2 : 0; r < rows; r++) {
         lv_obj_t *row = lv_obj_get_child(s_ui.moves, r);
-        lv_label_set_text_fmt(lv_obj_get_child(row, 0), "%d.", cc_move_number_of(s_ui.game, 2 * r));
-        lv_label_set_text(lv_obj_get_child(row, 1), cc_san_at(s_ui.game, 2 * r));
-        lv_label_set_text(lv_obj_get_child(row, 2), 2 * r + 1 < n ? cc_san_at(s_ui.game, 2 * r + 1) : "");
+        int w = 2 * r - skip, b = w + 1;         /* the plies in this row; w is -1 in a "..." row */
+        lv_label_set_text_fmt(lv_obj_get_child(row, 0), "%d.", cc_move_number_of(s_ui.game, b));
+        lv_label_set_text(lv_obj_get_child(row, 1), w >= 0 ? cc_san_at(s_ui.game, w) : "...");
+        lv_label_set_text(lv_obj_get_child(row, 2), b < n ? cc_san_at(s_ui.game, b) : "");
     }
     if (n > 0) {
         lv_obj_t *last = lv_obj_get_child(s_ui.moves, rows - 1);
-        s_current = lv_obj_get_child(last, 1 + (n - 1) % 2);
+        s_current = lv_obj_get_child(last, 1 + (n - 1 + skip) % 2);
         lv_obj_set_style_bg_color(s_current, lv_color_hex(CURRENT_BG), 0);
         lv_obj_set_style_bg_opa(s_current, LV_OPA_COVER, 0);
         lv_obj_update_layout(s_ui.moves);
@@ -313,7 +324,7 @@ static bool board_game_unsaved(void)
 
 static void save_game(void)
 {
-    if (s_mode != MODE_PUZZLE) save_game_as(NULL);   /* puzzles are not kept */
+    if (s_mode != MODE_PUZZLE && s_mode != MODE_TV) save_game_as(NULL);   /* puzzles and TV are not kept */
 }
 
 /* ---- the computer's moves ----------------------------------------------- */
@@ -679,6 +690,7 @@ static void poll_timer(lv_timer_t *t)
     (void)t;
     poll_engine();
     poll_puzzle();
+    poll_tv();
     poll_wifi();
     poll_events();
     poll_lichess();
@@ -1016,6 +1028,143 @@ static void solution_clicked_puzzle(void)
     update_panel();
 }
 
+/* ---- lichess TV ---------------------------------------------------------- */
+
+/* The FEN's position and side to move ("board w"), for comparing positions. */
+static void fen_position(const char *fen, char *out, size_t len)
+{
+    snprintf(out, len, "%s", fen);
+    char *sp = strchr(out, ' ');
+    if (sp && sp[1]) sp[2] = '\0';
+}
+
+/* The board's position, as fen_position gives it. */
+static void board_position(char *out, size_t len)
+{
+    char fen[100];
+    cc_get_fen(s_ui.game, fen, sizeof(fen));
+    fen_position(fen, out, len);
+}
+
+static void tv_player_text(int i)
+{
+    const lichess_tv_player_t *p = &s_tv.player[i];
+    char name[48];
+    if (!s_tv.id[0]) snprintf(name, sizeof(name), "%s", i ? "Black" : "White");
+    else if (p->title[0]) snprintf(name, sizeof(name), "%s %s", p->title, p->name);
+    else snprintf(name, sizeof(name), "%s", p->name);
+    set_text_if_changed(s_ui.clock_name[i], name);
+    char rating[16] = "";
+    if (s_tv.id[0] && p->rating > 0) snprintf(rating, sizeof(rating), "%d", p->rating);
+    set_text_if_changed(s_ui.clock_rating[i], rating);
+}
+
+/* The side to move loses the time since the last line arrived. */
+static void update_tv_clocks(void)
+{
+    int running = s_tv.id[0] && cc_status(s_ui.game) == CC_ONGOING &&
+                  lichess_tv_state(NULL, 0) == LICHESS_TV_LIVE ? (cc_side_to_move(s_ui.game) == CC_BLACK) : -1;
+    for (int i = 0; i < 2; i++) {
+        int secs = s_tv.player[i].seconds;
+        char t[16] = "";
+        int ms = secs * 1000 - (running == i ? (int)lv_tick_elaps(s_tv_at) : 0);
+        if (s_tv.id[0] && secs >= 0) fmt_clock(t, sizeof(t), ms);
+        set_text_if_changed(s_ui.clock_time[i], t);
+        lv_obj_set_style_text_color(s_ui.clock_time[i], lv_color_hex(ms < 20000 && running == i ? ERROR_RED :
+                                                                     PANEL_TEXT), 0);
+        lv_obj_set_style_bg_color(lv_obj_get_parent(lv_obj_get_parent(s_ui.clock_time[i])),
+                                  lv_color_hex(running == i ? CLOCK_ON_BG : PANEL_BG), 0);
+    }
+}
+
+static void update_tv_panel(void)
+{
+    char err[96];
+    lichess_tv_state_t st = lichess_tv_state(err, sizeof(err));
+    cc_status_t gs = cc_status(s_ui.game);
+    uint32_t color = PANEL_TEXT;
+    if (st == LICHESS_TV_OFF) {
+        lv_label_set_text(s_ui.status, "Could not start lichess TV.");
+        color = ERROR_RED;
+    } else if (st == LICHESS_TV_RECONNECTING) {
+        lv_label_set_text_fmt(s_ui.status, "lichess TV: %s.\nConnecting again...", err);
+        color = ERROR_RED;
+    } else if (!s_tv.id[0]) {
+        lv_label_set_text(s_ui.status, "Connecting to lichess TV...");
+    } else if (gs == CC_CHECKMATE) {
+        lv_label_set_text_fmt(s_ui.status, "lichess TV: checkmate, %s wins.\nThe next game comes shortly.",
+                              cc_side_to_move(s_ui.game) == CC_WHITE ? "black" : "white");
+        color = GAME_OVER;
+    } else if (gs != CC_ONGOING) {
+        lv_label_set_text_fmt(s_ui.status, "lichess TV: %s.\nThe next game comes shortly.", cc_status_text(gs));
+        color = GAME_OVER;
+    } else {
+        lv_label_set_text(s_ui.status, "lichess TV: the featured game.\nThe next one follows when it ends.");
+    }
+    lv_obj_set_style_text_color(s_ui.status, lv_color_hex(color), 0);
+    board_view_set_input_enabled(s_ui.board, false);
+    lv_obj_remove_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.undo, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.retry, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.resign, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.draw, LV_OBJ_FLAG_HIDDEN);
+    tv_player_text(0);
+    tv_player_text(1);
+    update_tv_clocks();
+}
+
+/* A line from the feed: the next move of the game on the board (kept in the
+ * move list), or a new game (or a position that does not follow: set it). */
+static void tv_show(void)
+{
+    s_tv_at = lv_tick_get();
+    if (!s_tv.id[0]) return;
+    char want[100], got[100];
+    fen_position(s_tv.fen, want, sizeof(want));
+    board_position(got, sizeof(got));
+    if (strcmp(want, got) == 0) return;                 /* already there */
+    bool followed = false;
+    if (s_tv.last_move[0] && cc_move_uci(s_ui.game, s_tv.last_move, NULL, 0)) {
+        board_position(got, sizeof(got));
+        followed = strcmp(want, got) == 0;
+        if (!followed) cc_undo(s_ui.game);
+    }
+    if (!followed) {
+        if (!cc_set_fen(s_ui.game, s_tv.fen)) return;
+        int from = -1, to = -1;
+        if (strlen(s_tv.last_move) >= 4) {
+            from = CC_SQ(s_tv.last_move[0] - 'a', s_tv.last_move[1] - '1');
+            to = CC_SQ(s_tv.last_move[2] - 'a', s_tv.last_move[3] - '1');
+        }
+        board_view_set_move_before(s_ui.board, from, to);
+        sync_moves_from(true);
+    }
+    board_view_refresh(s_ui.board);
+}
+
+static void poll_tv(void)
+{
+    if (s_mode != MODE_TV) {
+        if (lichess_tv_state(NULL, 0) != LICHESS_TV_OFF) lichess_tv_stop();   /* left for a game */
+        return;
+    }
+    static lichess_tv_state_t last_st;
+    lichess_tv_state_t st = lichess_tv_state(NULL, 0);
+    bool changed = st != last_st;
+    last_st = st;
+    if (lichess_tv_poll(&s_tv, &s_tv_seen)) {
+        if (strcmp(s_tv_game, s_tv.id) != 0) {             /* the next game */
+            snprintf(s_tv_game, sizeof(s_tv_game), "%s", s_tv.id);
+            board_view_set_flipped(s_ui.board, s_tv.orientation == 'b');
+        }
+        tv_show();
+        changed = true;
+    }
+    if (changed) update_panel();
+    else update_tv_clocks();
+}
+
 static void update_panel(void)
 {
     cc_game_t *g = s_ui.game;
@@ -1024,6 +1173,11 @@ static void update_panel(void)
         lv_obj_add_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
         update_puzzle_panel();
+        return;
+    }
+    if (s_mode == MODE_TV) {
+        update_tv_panel();
+        sync_moves();
         return;
     }
     lv_obj_remove_flag(s_ui.undo, LV_OBJ_FLAG_HIDDEN);
@@ -1254,6 +1408,26 @@ static void start_puzzle(bool daily)
     s_pz_loading = lichess_puzzle_fetch(daily);
     if (!s_pz_loading) pz_say("Could not fetch a puzzle.", true);
     board_view_refresh(s_ui.board);
+    update_panel();
+}
+
+static void start_tv(void)
+{
+    if (on_lichess()) leave_lichess();
+    else save_game();
+    s_file[0] = '\0';
+    stop_engine();
+    s_mode = MODE_TV;
+    lv_label_set_text(s_ui.saved, "");
+    cc_reset(s_ui.game);
+    board_view_set_move_before(s_ui.board, -1, -1);
+    memset(&s_tv, 0, sizeof(s_tv));
+    s_tv_game[0] = '\0';
+    s_tv_seen = 0;
+    lichess_tv_start();
+    s_tv_at = lv_tick_get();
+    board_view_refresh(s_ui.board);
+    sync_moves_from(true);
     update_panel();
 }
 
@@ -1760,11 +1934,11 @@ static void close_menu(void)
 {
     if (!s_ui.menu) return;
     lv_msgbox_close_async(s_ui.menu);
-    s_ui.menu = s_ui.menu_new = s_ui.menu_daily = s_ui.menu_puzzle = NULL;
+    s_ui.menu = s_ui.menu_new = s_ui.menu_daily = s_ui.menu_puzzle = s_ui.menu_tv = NULL;
     s_ui.menu_wifi = s_ui.menu_account = s_ui.menu_close = NULL;
 }
 
-typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_WIFI, MENU_ACCOUNT } menu_item_t;
+typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT } menu_item_t;
 
 static void menu_clicked(lv_event_t *e)
 {
@@ -1774,6 +1948,7 @@ static void menu_clicked(lv_event_t *e)
     case MENU_NEW:     new_game_clicked(NULL); break;
     case MENU_DAILY:   start_puzzle(true); break;
     case MENU_PUZZLE:  start_puzzle(false); break;
+    case MENU_TV:      start_tv(); break;
     case MENU_WIFI:    open_wifi_box(); break;
     case MENU_ACCOUNT: account_clicked(NULL); break;
     default: break;
@@ -1804,11 +1979,12 @@ static void menu_button_clicked(lv_event_t *e)
                                     (void *)(uintptr_t)MENU_DAILY);
     s_ui.menu_puzzle = dialog_button(content, LV_SYMBOL_SHUFFLE "  Random puzzle", 560, menu_clicked,
                                      (void *)(uintptr_t)MENU_PUZZLE);
+    s_ui.menu_tv = dialog_button(content, LV_SYMBOL_VIDEO "  lichess TV", 560, menu_clicked, (void *)(uintptr_t)MENU_TV);
     menu_section(content, "Settings");
     s_ui.menu_wifi = dialog_button(content, LV_SYMBOL_WIFI "  Wi-Fi", 560, menu_clicked, (void *)(uintptr_t)MENU_WIFI);
     s_ui.menu_account = dialog_button(content, LV_SYMBOL_SETTINGS "  lichess account", 560, menu_clicked,
                                       (void *)(uintptr_t)MENU_ACCOUNT);
-    if (lichess_live()) menu_section(content, "A puzzle resigns your lichess game.");
+    if (lichess_live()) menu_section(content, "A puzzle or lichess TV resigns your lichess game.");
     s_ui.menu_close = lv_msgbox_add_footer_button(mb, "Close");
     style_dialog_button(s_ui.menu_close, 200, menu_clicked, (void *)(uintptr_t)MENU_CLOSE);
     finish_footer(mb, NULL);

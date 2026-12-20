@@ -70,7 +70,8 @@ target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
 add_library(lichess STATIC ${SHARED}/lichess/lichess.c ${SHARED}/lichess/lichess_game.c
                            ${SHARED}/lichess/lichess_session.c ${SHARED}/lichess/lichess_events.c
                            ${SHARED}/lichess/lichess_seek.c
-                           ${SHARED}/lichess/lichess_challenge.c ${SHARED}/lichess/lichess_puzzle.c)
+                           ${SHARED}/lichess/lichess_challenge.c ${SHARED}/lichess/lichess_puzzle.c
+                           ${SHARED}/lichess/lichess_tv.c)
 target_include_directories(lichess PUBLIC ${SHARED})
 target_compile_options(lichess PRIVATE -Wall -Wextra)
 target_link_libraries(lichess PUBLIC cjson chess_core pthread)
@@ -166,6 +167,14 @@ target_include_directories(lichess_puzzle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_compile_options(lichess_puzzle_test PRIVATE -Wall -Wextra)
 target_link_libraries(lichess_puzzle_test PRIVATE lichess)
 add_test(NAME lichess_puzzle COMMAND lichess_puzzle_test)
+
+add_executable(lichess_tv_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/lichess_tv_test.c
+                               ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                               ${SHARED}/net/line_buffer.c)
+target_include_directories(lichess_tv_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(lichess_tv_test PRIVATE -Wall -Wextra)
+target_link_libraries(lichess_tv_test PRIVATE lichess)
+add_test(NAME lichess_tv COMMAND lichess_tv_test)
 
 add_executable(token_setup_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/token_setup_test.c
                                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c

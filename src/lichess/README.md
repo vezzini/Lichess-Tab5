@@ -129,7 +129,7 @@ the simulator so far.
   do not count for the account's puzzle rating. A puzzle starts at
   `puzzle.fen` (after the opponent's `lastMove`, which the board marks); the
   side to move solves it, `solution[]` alternating with lichess's replies.
-- The menu (tap "Lichess-Tab5"): Puzzle of the day, Random puzzle. A wrong
+- Puzzles (from the menu): Puzzle of the day, Random puzzle. A wrong
   move is taken back ("with help"); any mate counts where the solution mates;
   Hint names the piece to move; Solution plays the rest; Next loads another.
   Puzzles are not saved.
@@ -140,9 +140,22 @@ the simulator so far.
   first, open ones marked); a tap asks for the password on the on-screen
   keyboard (Show / Hide) and joins. A network that works is saved (NVS, not
   encrypted until M6) and used at boot ahead of the one set at build time;
-  one that does not goes back to the network the Tab5 was on.
+  one that does not goes back to the network the Tab5 was on. A join leaves
+  the current network first (the driver ignores a connect while associated)
+  and gives up at the first refusal of the password.
+- `lichess_tv.h` (step 2): lichess TV (`/api/tv/feed`, without the token).
+  A `featured` line names the game, its players (title, rating, clock) and
+  the side lichess shows at the bottom; lichess sends it again for each new
+  game. A `fen` line follows every move: the full FEN, the move in UCI and
+  both clocks in seconds. The thread keeps only the latest state; the UI
+  plays the move on its board when it follows from the position shown (so
+  the move list grows), and otherwise sets the FEN (a new game, or moves
+  missed). The board cannot be moved; New or the menu leaves TV, and so does
+  anything that starts a game (the feed is closed then). Nothing is saved.
+- The move list starts with "..." when black moves first (a puzzle, TV).
 
-Tests: `tests/lichess_puzzle_test.c`, and a puzzle in `tests/app_ui_test.c`.
+Tests: `tests/lichess_puzzle_test.c`, `tests/lichess_tv_test.c`, and a
+puzzle and TV in `tests/app_ui_test.c`.
 
-Next: lichess TV, the eval bar and hints (cloud eval), game review.
+Next: the eval bar and hints (cloud eval), game review.
 
