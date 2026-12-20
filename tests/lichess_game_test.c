@@ -63,6 +63,10 @@ static void test_parse(void)
           == LICHESS_LINE_GAME_STATE);
     CHECK(lichess_game_over(&g) && strcmp(g.winner, "black") == 0 && !g.bdraw);
 
+    /* The longest status name fits. */
+    lichess_game_apply_line(&g, GAME_STATE("e2e4", "insufficientMaterialClaim", ""));
+    CHECK(strcmp(g.status, "insufficientMaterialClaim") == 0 && lichess_game_over(&g));
+
     /* A new gameFull resets opponentGone. */
     lichess_game_apply_line(&g, GAME_FULL);
     CHECK(!g.opponent_gone && g.claim_win_in_s == -1 && !lichess_game_over(&g));
@@ -274,6 +278,45 @@ static void test_session_actions(void)
     CHECK(!lichess_session_send(LICHESS_ACTION_RESIGN, NULL));   /* no game */
 }
 
+static bool has_game(const lichess_game_t *g, const lichess_session_status_t *st)
+{ (void)st; return g->full; }
+
+static void test_session_challenge(void)
+{
+    lichess_set_token(TOKEN);
+    fake_http_reset();
+    s_seen = 0;
+    fake_http_reply_for("/challenge/ai", 201, "{\"id\":\"AbCd1234\"}");
+    fake_http_reply_for("/stream/AbCd1234", 200, GAME_FULL "\n");
+    fake_http_reply_for("/resign", 200, "{\"ok\":true}");
+    CHECK(lichess_session_challenge_ai(3, 300, 3, LICHESS_COLOR_WHITE));
+    lichess_game_t g;
+    unsigned seen = 0;
+    lichess_session_status_t st;
+    lichess_session_poll(&g, &seen, &st);
+    CHECK(st.state == LICHESS_SESSION_CHALLENGING || st.game_id[0]);
+    CHECK(wait_for(has_game, 3000));
+    CHECK(strcmp(s_st.game_id, "AbCd1234") == 0 && strcmp(s_g.id, "AbCd1234") == 0);
+    const fake_http_request_t *c = fake_http_find("/challenge/ai");
+    CHECK(c && strcmp(c->body, "level=3&clock.limit=300&clock.increment=3&color=white") == 0);
+
+    /* Leaving the game: the resign queued just before the stop still goes out. */
+    CHECK(lichess_session_send(LICHESS_ACTION_RESIGN, NULL));
+    lichess_session_stop();
+    for (int i = 0; i < 100 && !fake_http_find("/resign"); i++) sleep_ms(20);
+    const fake_http_request_t *r = fake_http_find("/resign");
+    CHECK(r && strcmp(r->url, "https://lichess.org/api/board/game/AbCd1234/resign") == 0);
+
+    /* A refused challenge. */
+    fake_http_reset();
+    fake_http_reply_for("/challenge/ai", 400, "{\"error\":\"Invalid clock\"}");
+    CHECK(lichess_session_challenge_ai(3, 30, 0, LICHESS_COLOR_WHITE));
+    CHECK(wait_for(is_failed, 3000));
+    CHECK(strcmp(s_st.err, "lichess: Invalid clock") == 0 && s_st.game_id[0] == '\0');
+    CHECK(fake_http_find("/stream/") == NULL);
+    lichess_session_stop();
+}
+
 int main(void)
 {
     test_parse();
@@ -284,6 +327,7 @@ int main(void)
     test_session_reconnect();
     test_session_not_found();
     test_session_actions();
+    test_session_challenge();
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);
         return 1;

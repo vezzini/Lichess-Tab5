@@ -23,6 +23,13 @@ void fake_http_reply(int status, const char *body);
  *  `url_part` (so replies for two threads cannot be taken by the wrong one). */
 void fake_http_reply_for(const char *url_part, int status, const char *body);
 
+/** The next stream whose URL contains `url_part` stays open: it delivers the
+ *  lines given to fake_http_live_push as they come, until
+ *  fake_http_live_close (then it returns `status`). One at a time. */
+void fake_http_live_open(const char *url_part);
+void fake_http_live_push(const char *line);
+void fake_http_live_close(int status);
+
 /** Forget queued replies and recorded requests. */
 void fake_http_reset(void);
 

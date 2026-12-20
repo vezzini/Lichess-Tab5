@@ -38,7 +38,7 @@ typedef struct {
     char moves[LICHESS_MOVES_MAX];   /* UCI, space-separated, as lichess sends them */
     int  wtime_ms, btime_ms;         /* clock left when this state was sent */
     int  winc_ms, binc_ms;
-    char status[24];                 /* "started", "mate", "resign", "outoftime", ... */
+    char status[32];                 /* "started", "mate", "resign", "insufficientMaterialClaim"... */
     char winner[8];                  /* "white", "black" or "" */
     bool wdraw, bdraw;               /* a side is offering a draw */
 

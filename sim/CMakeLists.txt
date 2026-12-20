@@ -78,7 +78,7 @@ add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
 target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
 target_compile_definitions(app_ui PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(app_ui PRIVATE -Wall -Wextra)
-target_link_libraries(app_ui PUBLIC board_view game_store engine chess_core lvgl)
+target_link_libraries(app_ui PUBLIC board_view game_store engine lichess chess_core lvgl)
 
 add_executable(lichess_tab5_sim
     main.c
@@ -103,7 +103,11 @@ target_compile_options(board_view_test PRIVATE -Wall -Wextra)
 target_link_libraries(board_view_test PRIVATE board_view lvgl m pthread)
 add_test(NAME board_view COMMAND board_view_test)
 
-add_executable(app_ui_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/app_ui_test.c)
+# The lichess games run against the scripted HTTP layer (it replaces libcurl's).
+add_executable(app_ui_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/app_ui_test.c
+                           ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                           ${SHARED}/net/line_buffer.c)
+target_include_directories(app_ui_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
 target_compile_options(app_ui_test PRIVATE -Wall -Wextra)
 target_link_libraries(app_ui_test PRIVATE app_ui lvgl m pthread)
 add_test(NAME app_ui COMMAND app_ui_test)

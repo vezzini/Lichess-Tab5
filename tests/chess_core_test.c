@@ -136,6 +136,14 @@ static void test_scholars_mate_and_pgn(void)
     CHECK(cc_export_pgn(g, NULL, small, sizeof(small)) > sizeof(small));   /* reports full length */
     CHECK(strlen(small) == sizeof(small) - 1);                            /* truncated, terminated */
 
+    /* A result set by the caller (a game decided off the board) wins. */
+    CHECK(cc_undo(g));
+    tags.result = "0-1";
+    cc_export_pgn(g, &tags, pgn, sizeof(pgn));
+    CHECK(strstr(pgn, "[Result \"0-1\"]") != NULL);
+    CHECK(strstr(pgn, "3. Qh5 Nf6 0-1\n") != NULL);
+    CHECK(cc_move_uci(g, "h5f7", NULL, 0));
+
     /* Undo out of mate. */
     CHECK(cc_undo(g));
     CHECK(cc_status(g) == CC_ONGOING);

@@ -318,7 +318,7 @@ extern "C" size_t cc_export_pgn(const cc_game_t *g, const cc_pgn_tags_t *tags, c
 {
     static const cc_pgn_tags_t none = {};
     const cc_pgn_tags_t *t = tags ? tags : &none;
-    const char *result = cc_result(g);
+    const char *result = t->result ? t->result : cc_result(g);
 
     std::string s;
     tag(s, "Event", t->event, "?");

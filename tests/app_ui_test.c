@@ -8,6 +8,8 @@
 #include "games/game_store.h"
 #include "hal/storage.h"
 #include "engine/engine_job.h"
+#include "fake_http.h"
+#include "lichess/lichess_session.h"
 #include "lv_test_harness.h"
 #include <string.h>
 #include <time.h>
@@ -111,7 +113,7 @@ static void new_game(int opponent, int color, int level)
     CHECK(ui->dialog != NULL);
     if (!ui->dialog) return;
     tap_obj(ui->opponent[opponent]);
-    if (opponent == 1) {
+    if (opponent >= 1) {
         tap_obj(ui->color[color]);
         tap_obj(ui->level[level - 1]);
     }
@@ -308,6 +310,185 @@ static void test_computer_plays_white(void)
     CHECK(strcmp(status(), "Your move (vs level 7)") == 0);
 }
 
+/* ---- lichess ------------------------------------------------------------ */
+
+#define TOKEN "lip_FakeToken0123456789"
+#define LG_FULL(moves) \
+    "{\"id\":\"AbCd1234\",\"speed\":\"blitz\",\"rated\":false,\"type\":\"gameFull\"," \
+    "\"clock\":{\"initial\":300000,\"increment\":3000}," \
+    "\"white\":{\"id\":\"tab5tester\",\"name\":\"Tab5Tester\",\"rating\":1500}," \
+    "\"black\":{\"aiLevel\":3},\"initialFen\":\"startpos\"," \
+    "\"state\":{\"type\":\"gameState\",\"moves\":\"" moves "\",\"wtime\":300000,\"btime\":300000," \
+    "\"winc\":3000,\"binc\":3000,\"status\":\"started\"}}"
+#define LG_STATE(moves, wtime, btime, status, extra) \
+    "{\"type\":\"gameState\",\"moves\":\"" moves "\",\"wtime\":" #wtime ",\"btime\":" #btime "," \
+    "\"winc\":3000,\"binc\":3000,\"status\":\"" status "\"" extra "}"
+
+static bool status_is(const char *t) { return strcmp(status(), t) == 0; }
+static const char *g_want;
+static bool status_is_wanted(void) { return status_is(g_want); }
+static bool requested_wanted(void) { return fake_http_find(g_want) != NULL; }
+
+/* Run LVGL (fake clock) while the session threads work in real time. */
+static bool wait_until(bool (*cond)(void))
+{
+    struct timespec ts = { 0, 5 * 1000 * 1000 };
+    for (int i = 0; i < 600; i++) {
+        if (cond()) return true;
+        nanosleep(&ts, NULL);
+        run(20);
+    }
+    return cond();
+}
+static bool wait_status(const char *t) { g_want = t; return wait_until(status_is_wanted); }
+static bool wait_request(const char *url_part) { g_want = url_part; return wait_until(requested_wanted); }
+static const char *clock_text(int i) { return lv_label_get_text(ui->clock_time[i]); }
+static const char *button_text(lv_obj_t *b) { return lv_label_get_text(lv_obj_get_child(b, 0)); }
+
+static void test_lichess_needs_sign_in(void)
+{
+    tap_obj(ui->new_game);
+    CHECK(disabled(ui->opponent[2]));                   /* no account yet */
+    CHECK(disabled(ui->clock[0]));                      /* clocks are for lichess games */
+    tap_obj(ui->cancel);
+    run(50);
+}
+
+static void sign_in(void)
+{
+    lichess_account_t acc;
+    char err[96];
+    fake_http_reset();
+    lichess_set_token(TOKEN);
+    fake_http_reply(200, "{\"" TOKEN "\":{\"scopes\":\"board:play,challenge:write\",\"userId\":\"tab5tester\"}}");
+    fake_http_reply(200, "{\"id\":\"tab5tester\",\"username\":\"Tab5Tester\"}");
+    CHECK(lichess_sign_in(&acc, err, sizeof(err)));
+}
+
+static void test_vs_lichess(void)
+{
+    sign_in();
+    fake_http_reset();
+    fake_http_reply_for("/challenge/ai", 201, "{\"id\":\"AbCd1234\"}");
+    fake_http_live_open("/stream/AbCd1234");
+    fake_http_reply_for("/move/e2e4", 200, "{\"ok\":true}");
+    fake_http_reply_for("/move/g1f3", 400, "{\"error\":\"Not your turn, or game already over\"}");
+    fake_http_reply_for("/draw/yes", 200, "{\"ok\":true}");
+    fake_http_reply_for("/resign", 200, "{\"ok\":true}");
+
+    tap_obj(ui->new_game);
+    CHECK(!disabled(ui->opponent[2]));
+    tap_obj(ui->opponent[2]);
+    CHECK(!disabled(ui->color[0]) && !disabled(ui->level[0]) && !disabled(ui->clock[0]));
+    tap_obj(ui->color[0]);
+    tap_obj(ui->level[2]);
+    tap_obj(ui->clock[0]);                              /* 5+3 */
+    run(500);
+    shot("08_lichess_dialog");
+    tap_obj(ui->start);
+    run(50);
+    CHECK(ui->dialog == NULL);
+    CHECK(!hidden(ui->clocks) && hidden(ui->undo) && !hidden(ui->resign) && !hidden(ui->draw));
+    CHECK(cc_ply_count(ui->game) == 0);
+
+    CHECK(wait_status("Connecting to lichess..."));
+    const fake_http_request_t *c = fake_http_find("/challenge/ai");
+    CHECK(c && strcmp(c->body, "level=3&clock.limit=300&clock.increment=3&color=white") == 0);
+    tap_point(centre_of("e2"));                         /* no game yet: the board waits */
+    CHECK(board_view_selected(ui->board) == -1);
+
+    fake_http_live_push(LG_FULL(""));
+    CHECK(wait_status("Your move (vs lichess AI level 3)"));
+    CHECK(strcmp(lv_label_get_text(ui->clock_name[0]), "Tab5Tester") == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_name[1]), "AI level 3") == 0);
+    CHECK(strcmp(clock_text(0), "5:00") == 0 && strcmp(clock_text(1), "5:00") == 0);
+    CHECK(strcmp(button_text(ui->resign), "Abort") == 0 && !disabled(ui->resign));
+    CHECK(disabled(ui->draw));                          /* not before both sides moved */
+    CHECK(!board_view_flipped(ui->board));
+
+    play("e2e4");
+    CHECK(status_is("Sending your move..."));
+    CHECK(cc_ply_count(ui->game) == 1 && cell_is(0, 1, "e4"));
+    tap_point(centre_of("d2"));                         /* one move at a time */
+    CHECK(board_view_selected(ui->board) == -1);
+    CHECK(wait_request("/move/e2e4"));
+    CHECK(strcmp(fake_http_find("/move/")->url, "https://lichess.org/api/board/game/AbCd1234/move/e2e4") == 0);
+    fake_http_live_push(LG_STATE("e2e4", 300000, 300000, "started", ""));
+    CHECK(wait_status("lichess AI level 3 is thinking..."));
+    fake_http_live_push(LG_STATE("e2e4 e7e5", 300000, 298000, "started", ""));
+    CHECK(wait_status("Your move (vs lichess AI level 3)"));
+    CHECK(cc_ply_count(ui->game) == 2 && cell_is(0, 2, "e5"));
+    CHECK(strcmp(button_text(ui->resign), "Resign") == 0 && !disabled(ui->draw));
+    run(2500);                                          /* white's clock runs */
+    CHECK(strncmp(clock_text(0), "4:57", 4) == 0 || strncmp(clock_text(0), "4:56", 4) == 0);
+    CHECK(strcmp(clock_text(1), "4:58") == 0);
+    shot("09_lichess_game");
+
+    /* lichess refuses a move: it is taken back. */
+    play("g1f3");
+    CHECK(wait_status("lichess: Not your turn, or game already over"));
+    CHECK(cc_ply_count(ui->game) == 2);
+
+    /* Offer a draw (the AI ignores it). */
+    tap_obj(ui->draw);
+    CHECK(disabled(ui->draw));
+    CHECK(wait_request("/draw/yes"));
+    fake_http_live_push(LG_STATE("e2e4 e7e5", 297000, 298000, "started", ",\"wdraw\":true"));
+    CHECK(wait_status("Your move (vs lichess AI level 3)"));
+    CHECK(disabled(ui->draw));                          /* already offered */
+
+    /* Resign, after a second thought. */
+    tap_obj(ui->resign);
+    CHECK(ui->confirm != NULL);
+    run(500);
+    shot("10_lichess_resign");
+    tap_obj(ui->confirm_no);
+    run(50);
+    CHECK(ui->confirm == NULL && fake_http_find("/resign") == NULL);
+    tap_obj(ui->resign);
+    tap_obj(ui->confirm_yes);
+    run(50);
+    CHECK(ui->confirm == NULL);
+    CHECK(wait_request("/resign"));
+    fake_http_live_push(LG_STATE("e2e4 e7e5", 297000, 298000, "resign", ",\"winner\":\"black\""));
+    fake_http_live_close(200);
+    CHECK(wait_status("White resigned\n0-1"));
+    CHECK(disabled(ui->resign) && disabled(ui->draw));
+    tap_point(centre_of("d2"));                         /* game over: the board is still */
+    CHECK(board_view_selected(ui->board) == -1);
+    shot("11_lichess_over");
+
+    const char *pgn = saved(app_ui_game_file());
+    CHECK(app_ui_game_file()[0] != '\0');
+    CHECK(strstr(pgn, "[Site \"https://lichess.org/AbCd1234\"]") != NULL);
+    CHECK(strstr(pgn, "[White \"Tab5Tester\"]\n[Black \"lichess AI level 3\"]\n[Result \"0-1\"]") != NULL);
+    CHECK(strstr(pgn, "1. e4 e5 0-1\n") != NULL);
+}
+
+/* A new game while a lichess game has just begun aborts it. */
+static void test_leave_lichess(void)
+{
+    fake_http_reset();
+    fake_http_reply_for("/challenge/ai", 201, "{\"id\":\"AbCd1234\"}");
+    fake_http_live_open("/stream/AbCd1234");
+    fake_http_reply_for("/abort", 200, "{\"ok\":true}");
+    new_game(2, 2, 1);                                  /* black, level 1 */
+    CHECK(board_view_flipped(ui->board));
+    CHECK(wait_request("/stream/"));
+    const fake_http_request_t *c = fake_http_find("/challenge/ai");
+    CHECK(c && strstr(c->body, "color=black") != NULL);
+    /* lichess says we are white after all (as with Random): the board follows. */
+    fake_http_live_push(LG_FULL(""));
+    CHECK(wait_status("Your move (vs lichess AI level 3)"));
+    CHECK(!board_view_flipped(ui->board));
+
+    new_game(0, 0, 1);                                  /* a friend instead */
+    CHECK(wait_request("/abort"));
+    CHECK(strcmp(fake_http_find("/abort")->url, "https://lichess.org/api/board/game/AbCd1234/abort") == 0);
+    CHECK(status_is("White to move") && hidden(ui->clocks) && !hidden(ui->undo) && hidden(ui->resign));
+    fake_http_live_close(200);
+}
+
 int main(void)
 {
     char dir[] = "/tmp/app_ui_test.XXXXXX";
@@ -329,6 +510,9 @@ int main(void)
     test_long_game_scrolls();
     test_vs_computer();
     test_computer_plays_white();
+    test_lichess_needs_sign_in();
+    test_vs_lichess();
+    test_leave_lichess();
 
     char cmd[600];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);

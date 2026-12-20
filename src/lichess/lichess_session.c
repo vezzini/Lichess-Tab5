@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include <unistd.h>
 
 /* A TLS handshake needs a big stack: 16 KB is enough for mbedTLS on the
  * device; OpenSSL under libcurl (the simulator) overflows it. */
@@ -30,11 +30,7 @@ static job_t s_queue[QUEUE_LEN];
 static int s_head, s_count;
 static bool s_worker_running;
 
-static void sleep_ms(int ms)
-{
-    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
-    nanosleep(&ts, NULL);
-}
+static void sleep_ms(int ms) { usleep((useconds_t)ms * 1000); }   /* ESP-IDF has no nanosleep */
 
 static bool current(unsigned gen)
 {
@@ -58,7 +54,10 @@ static void set_state(unsigned gen, lichess_session_state_t st, const char *err)
 
 typedef struct {
     unsigned gen;
-    char game_id[LICHESS_GAME_ID_MAX];
+    char game_id[LICHESS_GAME_ID_MAX];   /* "" until the challenge is accepted */
+    bool challenge;
+    int level, limit_s, increment_s;
+    lichess_color_t color;
     lichess_game_t work;                /* parsed on this thread, then published */
     bool saw_line;
     char error_line[128];
@@ -92,6 +91,27 @@ static bool on_line(const char *line, size_t len, void *user)
 static void *stream_thread(void *arg)
 {
     stream_t *st = arg;
+    if (st->challenge) {
+        char err[128];
+        char id[LICHESS_GAME_ID_MAX];
+        bool ok = lichess_challenge_ai(st->level, st->limit_s, st->increment_s, st->color, id, err, sizeof(err));
+        pthread_mutex_lock(&s_lock);
+        bool cur = st->gen == s_gen;
+        if (cur && ok) {
+            snprintf(s_game_id, sizeof(s_game_id), "%s", id);
+            snprintf(s_status.game_id, sizeof(s_status.game_id), "%s", id);
+            s_status.state = LICHESS_SESSION_CONNECTING;
+        } else if (cur) {
+            s_status.state = LICHESS_SESSION_FAILED;
+            snprintf(s_status.err, sizeof(s_status.err), "%s", err);
+        }
+        pthread_mutex_unlock(&s_lock);
+        if (!cur || !ok) {
+            free(st);
+            return NULL;
+        }
+        snprintf(st->game_id, sizeof(st->game_id), "%s", id);
+    }
     char url[160];
     snprintf(url, sizeof(url), LICHESS_URL "/api/board/game/stream/%s", st->game_id);
     int backoff_ms = 2000;
@@ -157,7 +177,10 @@ static void *action_thread(void *arg)
         s_head = (s_head + 1) % QUEUE_LEN;
         s_count--;
         pthread_mutex_unlock(&s_lock);
-        if (!current(job.gen)) continue;                /* the game was left */
+        /* A game that was left: its moves and draw offers no longer matter,
+         * but a resign or an abort sent on the way out still does. */
+        if (!current(job.gen) && job.action != LICHESS_ACTION_RESIGN && job.action != LICHESS_ACTION_ABORT)
+            continue;
 
         char err[128] = "";
         bool ok;
@@ -182,24 +205,21 @@ static void *action_thread(void *arg)
 
 /* ---- API ---------------------------------------------------------------- */
 
-bool lichess_session_start(const char *game_id)
+static bool begin(stream_t *st)
 {
-    stream_t *st = calloc(1, sizeof(*st));
-    if (!st) return false;
     pthread_mutex_lock(&s_lock);
     unsigned gen = ++s_gen;
-    snprintf(s_game_id, sizeof(s_game_id), "%s", game_id);
+    snprintf(s_game_id, sizeof(s_game_id), "%s", st->game_id);
     memset(&s_game, 0, sizeof(s_game));
     memset(&s_status, 0, sizeof(s_status));
-    s_status.state = LICHESS_SESSION_CONNECTING;
+    snprintf(s_status.game_id, sizeof(s_status.game_id), "%s", st->game_id);
+    s_status.state = st->challenge ? LICHESS_SESSION_CHALLENGING : LICHESS_SESSION_CONNECTING;
     s_status.version = 1;               /* the empty game counts as a change */
-    s_count = 0;
     bool need_worker = !s_worker_running;
     s_worker_running = true;
     pthread_mutex_unlock(&s_lock);
 
     st->gen = gen;
-    snprintf(st->game_id, sizeof(st->game_id), "%s", game_id);
     st->work.claim_win_in_s = -1;
     if (need_worker && !spawn(action_thread, NULL)) {
         pthread_mutex_lock(&s_lock);
@@ -214,12 +234,31 @@ bool lichess_session_start(const char *game_id)
     return true;
 }
 
+bool lichess_session_start(const char *game_id)
+{
+    stream_t *st = calloc(1, sizeof(*st));
+    if (!st) return false;
+    snprintf(st->game_id, sizeof(st->game_id), "%s", game_id);
+    return begin(st);
+}
+
+bool lichess_session_challenge_ai(int level, int limit_s, int increment_s, lichess_color_t color)
+{
+    stream_t *st = calloc(1, sizeof(*st));
+    if (!st) return false;
+    st->challenge = true;
+    st->level = level;
+    st->limit_s = limit_s;
+    st->increment_s = increment_s;
+    st->color = color;
+    return begin(st);
+}
+
 void lichess_session_stop(void)
 {
     pthread_mutex_lock(&s_lock);
     s_gen++;
     s_game_id[0] = '\0';
-    s_count = 0;
     memset(&s_status, 0, sizeof(s_status));
     s_status.state = LICHESS_SESSION_IDLE;
     pthread_mutex_unlock(&s_lock);

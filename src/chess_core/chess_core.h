@@ -73,6 +73,7 @@ const char *cc_result(const cc_game_t *g);
 
 typedef struct {
     const char *event, *site, *date, *round, *white, *black;   /* NULL -> "?" ("????.??.??" for date) */
+    const char *result;   /* NULL -> from the position (cc_result); set it for a resignation, a timeout... */
 } cc_pgn_tags_t;
 
 /* Write the game as PGN (tags, then movetext wrapped at 80 columns, then the

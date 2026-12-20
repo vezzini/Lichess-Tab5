@@ -44,8 +44,24 @@ Tests: `tests/lichess_test.c` against a scripted HTTP layer
 
 Tests: `tests/lichess_game_test.c`.
 
+## Done (M3 step 4): the game screen (`src/ui/app_ui.c`)
+
+- New game → Opponent "lichess AI" (once signed in), colour, level 1–8 and
+  a clock: 5+3, 10+0, 15+10 or 30+0.
+- The board is rebuilt from lichess's moves. You can move only on your turn,
+  and while your move is on its way the board waits. A move lichess refuses
+  is taken back and its error shown.
+- Two clocks count down between updates from lichess.
+- Resign (Abort before both sides have moved) asks first. Draw offers a
+  draw, or accepts one.
+- Starting another game resigns the lichess game (or aborts it).
+- At the end the game is saved as PGN, with lichess's result and a link to
+  the game.
+
+Tests: `tests/app_ui_test.c` plays a game against a scripted lichess stream.
+
 ## Next (M3)
 
-- UI: "lichess AI" in the New game dialog, clocks, Resign and Draw.
+- Step 5: a game on the Tab5.
 
 After that, the event stream, seeks, puzzles, TV and cloud eval (M4–M5).
