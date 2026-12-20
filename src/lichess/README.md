@@ -88,12 +88,26 @@ Tests: `tests/app_ui_test.c` plays a game against a scripted lichess stream.
 - New game → "Online": colour, a rapid or classical clock, Casual or Rated.
   "Searching for an opponent" with Cancel. The clocks show titles and
   ratings.
+- Offers (step 3): a bar under the move list shows the opponent's draw or
+  takeback offer with Accept / Decline (`draw/yes|no`, `takeback/yes|no`),
+  and our own pending offer. In a lichess game Undo asks for a takeback.
+  When the opponent leaves (opponentGone), the bar counts down lichess's
+  `claimWinInSeconds`, then offers Claim win (`claim-victory`).
+- `lichess_challenge.h` (step 4): a challenge to a player by name
+  (`POST /api/challenge/{name}` with `keepAliveStream`, held open until
+  lichess writes `{"done": ...}`; withdrawn with `/cancel`, never once its game
+  started, since that would abort it), and Accept / Decline for challenges to
+  us (`/accept`, `/decline` with a reason). A challenge may be blitz; bullet
+  is refused for the Board API.
+- New game → Online → "vs": "Anyone" seeks, a name (typed on the on-screen
+  keyboard, remembered) challenges that player. A challenge to us shows a
+  box (Later / Decline / Accept) when no game is being played on lichess;
+  variants, correspondence and bullet can only be declined.
 
 Tests: `tests/lichess_events_test.c`, and an online game in
 `tests/app_ui_test.c`.
 
-Next: draw and takeback offers from the opponent, claiming a win when the
-opponent leaves, challenges (incoming and to a friend), Wi-Fi reconnect and
+Next: Wi-Fi reconnect and
 resuming a game after a restart.
 
 After that, the event stream, seeks, puzzles, TV and cloud eval (M4–M5).

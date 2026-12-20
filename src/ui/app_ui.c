@@ -2,16 +2,19 @@
 #include "app_ui_internal.h"
 #include "engine/engine_job.h"
 #include "games/game_store.h"
+#include "hal/storage.h"
+#include "lichess/lichess_challenge.h"
 #include "lichess/lichess_events.h"
 #include "lichess/lichess_seek.h"
 #include "lichess/lichess_session.h"
 #include "setup/token_setup.h"
 #include <stdint.h>
+#include <strings.h>
 #include <stdio.h>
 #include <string.h>
 
 /* The game screen: the board (board_view) on the left; the 560 px side panel
- * on the right shows the game status, the move list and the New / Undo / Flip
+ * on the right shows the game status, the move list and the New / Undo / Flip (icon)
  * buttons, with the network status below.
  *
  * - New opens a dialog: play a friend on this board (hot-seat), the computer
@@ -72,11 +75,28 @@ static lichess_session_status_t s_lst;
 static uint32_t s_lstate_at;                /* lv_tick when s_lg arrived (for the clocks) */
 static bool s_lsaved_end;                   /* saved since it ended */
 static bool s_lpending;                     /* our move is on its way to lichess */
-static char s_lerr[128];                    /* a refused move or action, "" if none */
-static bool s_seeking;                      /* online: looking for an opponent */
+static char s_lerr[192];                    /* a refused move or action, "" if none */
+static bool s_seeking;                      /* online: waiting for a game (a seek or our challenge) */
 static char s_seek_text[48];                /* "10+0 rated" */
+static char s_challenged[LICHESS_USERNAME_MAX];   /* the player we challenged ("" for a seek) */
+static char s_challenge_id[LICHESS_GAME_ID_MAX];  /* our challenge, once lichess gave its id */
+/* Challenges to us, oldest first; the first one is shown when nothing else is. */
+#define INCOMING_MAX 4
+static lichess_event_t s_incoming[INCOMING_MAX];
+static int s_incoming_n;
+static char s_accepted_id[LICHESS_GAME_ID_MAX];   /* a challenge we accepted: its game is coming */
+static char s_accepted_name[LICHESS_USERNAME_MAX];
+static uint32_t s_accepted_at;
 static uint32_t s_seek_closed_at;           /* lichess ended the seek; the game should follow */
 static char s_events_for[LICHESS_USERNAME_MAX];   /* the account the event stream is open for */
+/* The bar under the move list: an offer from the opponent, ours, or that the
+ * opponent left (with lichess's countdown to claiming the win). */
+typedef enum { OFFER_NONE, OFFER_GONE, OFFER_TAKEBACK, OFFER_DRAW, OFFER_MY_TAKEBACK, OFFER_MY_DRAW } offer_t;
+static offer_t s_offer;
+static bool s_offer_answered;               /* Accept/Decline/Claim tapped: wait for lichess */
+static bool s_gone;                         /* the last opponentGone, and when it came */
+static int s_gone_secs = -1;
+static uint32_t s_gone_at;
 
 /* What the new-game dialog shows selected (the last choices). */
 static game_mode_t s_pick_mode = MODE_COMPUTER;
@@ -84,6 +104,8 @@ static color_pick_t s_pick_color = PICK_WHITE;
 static int s_pick_level = 3;
 static int s_pick_clock = 1;
 static bool s_pick_rated;
+static char s_pick_player[LICHESS_USERNAME_MAX];  /* online: challenge this player ("" seeks anyone) */
+static bool s_pick_player_loaded;
 
 const app_ui_handles_t *app_ui_handles(void) { return &s_ui; }
 const char *app_ui_game_file(void) { return s_file; }
@@ -91,6 +113,9 @@ bool app_ui_engine_thinking(void) { return s_thinking; }
 void app_ui_set_engine(const engine_provider_t *engine) { s_engine = engine ? engine : &engine_stockfish; }
 
 static void update_panel(void);
+static void update_offer(void);
+static void close_challenge_box(void);
+static void maybe_show_challenge(void);
 
 /* ---- move list ---------------------------------------------------------- */
 
@@ -202,8 +227,10 @@ static void lichess_end_text(char *out, size_t len)
     const char *loser = strcmp(w, "white") == 0 ? "Black" : "White";
     if (strcmp(st, "mate") == 0) snprintf(out, len, "Checkmate: %s wins", winner);
     else if (strcmp(st, "resign") == 0) snprintf(out, len, "%s resigned", loser);
-    else if (strcmp(st, "outoftime") == 0 || strcmp(st, "timeout") == 0)
+    else if (strcmp(st, "outoftime") == 0)
         snprintf(out, len, w[0] ? "%s wins on time" : "Draw: time out", winner);
+    else if (strcmp(st, "timeout") == 0)        /* claimed: the other side left */
+        snprintf(out, len, w[0] ? "%s wins: %s left" : "Draw: a player left", winner, loser);
     else if (strcmp(st, "stalemate") == 0) snprintf(out, len, "Stalemate");
     else if (strcmp(st, "draw") == 0) snprintf(out, len, "Draw");
     else if (strcmp(st, "aborted") == 0) snprintf(out, len, "Game aborted");
@@ -358,7 +385,13 @@ static void poll_lichess(void)
     if (s_lst.action_err[0]) {
         snprintf(s_lerr, sizeof(s_lerr), "%s", s_lst.action_err);
         if (s_lst.failed_action == LICHESS_ACTION_MOVE) lichess_replay();   /* take the refused move back */
+        s_offer_answered = false;               /* let the player try again */
         refresh = true;
+    }
+    if (changed && (s_lg.opponent_gone != s_gone || s_lg.claim_win_in_s != s_gone_secs)) {
+        s_gone = s_lg.opponent_gone;
+        s_gone_secs = s_lg.claim_win_in_s;
+        s_gone_at = lv_tick_get();
     }
     if (changed && s_lg.full) {
         const lichess_account_t *me = lichess_account();
@@ -377,6 +410,7 @@ static void poll_lichess(void)
         }
     }
     if (refresh) update_panel();
+    else update_offer();                        /* the countdown to claiming the win */
     update_clocks();
 }
 
@@ -386,6 +420,9 @@ static void begin_lichess_game(void)
     s_lerr[0] = '\0';
     memset(&s_lg, 0, sizeof(s_lg));
     s_lseen = 0;
+    s_offer = OFFER_NONE;
+    s_offer_answered = s_gone = false;
+    s_gone_secs = -1;
     lv_label_set_text(s_ui.clock_name[0], "White");
     lv_label_set_text(s_ui.clock_name[1], "Black");
     for (int i = 0; i < 2; i++) {
@@ -394,32 +431,145 @@ static void begin_lichess_game(void)
     }
 }
 
-/* The event stream: open while signed in (for that account); the game a seek
- * found starts here. */
+/* Follow a game that lichess started for us (a seek, a challenge). */
+static void follow_game(const char *id)
+{
+    begin_lichess_game();
+    lichess_session_start(id);
+    lichess_session_poll(&s_lg, &s_lseen, &s_lst);
+    update_panel();
+}
+
+/* Stop waiting for a game. `withdraw`: take the seek or challenge back. */
+static void stop_waiting(bool withdraw)
+{
+    if (!s_seeking) return;
+    if (s_challenged[0]) lichess_challenge_stop(withdraw);
+    else lichess_seek_stop();
+    s_seeking = false;
+}
+
+static void remove_incoming(const char *id)
+{
+    for (int i = 0; i < s_incoming_n; i++) {
+        if (strcmp(s_incoming[i].id, id) != 0) continue;
+        memmove(&s_incoming[i], &s_incoming[i + 1], (size_t)(s_incoming_n - i - 1) * sizeof(s_incoming[0]));
+        s_incoming_n--;
+        if (i == 0 && s_ui.challenge) close_challenge_box();   /* it was on screen */
+        return;
+    }
+}
+
+static void add_incoming(const lichess_event_t *ev)
+{
+    for (int i = 0; i < s_incoming_n; i++)
+        if (strcmp(s_incoming[i].id, ev->id) == 0) return;   /* resent when the stream reopens */
+    if (s_incoming_n == INCOMING_MAX) return;
+    s_incoming[s_incoming_n++] = *ev;
+}
+
+static void on_event(const lichess_event_t *ev)
+{
+    if (s_seeking && s_challenged[0]) {        /* our challenge's id may be newer than the last poll */
+        lichess_challenge_status_t cs;
+        lichess_challenge_status(&cs);
+        if (cs.id[0]) snprintf(s_challenge_id, sizeof(s_challenge_id), "%s", cs.id);
+    }
+    switch (ev->kind) {
+    case LICHESS_EVENT_GAME_START: {
+        bool waiting = s_seeking && s_mode == MODE_ONLINE;
+        bool ours = waiting && (s_challenged[0]
+            ? (s_challenge_id[0] && strcmp(ev->id, s_challenge_id) == 0) ||
+              (strcmp(ev->source, "friend") == 0 && strcasecmp(ev->opponent_id, s_challenged) == 0)
+            : strcmp(ev->source, "lobby") == 0);
+        if (ours) {
+            stop_waiting(false);                /* the game started: never cancel now */
+            follow_game(ev->id);
+        } else if (s_accepted_id[0] && strcmp(ev->id, s_accepted_id) == 0 && s_mode == MODE_ONLINE && !s_lseen) {
+            s_accepted_id[0] = '\0';
+            follow_game(ev->id);
+        }
+        break;
+    }
+    case LICHESS_EVENT_CHALLENGE:
+        if (ev->incoming) add_incoming(ev);
+        break;
+    case LICHESS_EVENT_CHALLENGE_CANCELED:
+        remove_incoming(ev->id);
+        break;
+    case LICHESS_EVENT_CHALLENGE_DECLINED:
+        remove_incoming(ev->id);
+        /* Ours: say why (lichess's words), whether or not the stream said so first. */
+        if (!ev->incoming && s_mode == MODE_ONLINE && !s_lseen && s_challenged[0] &&
+            ((s_challenge_id[0] && strcmp(ev->id, s_challenge_id) == 0) ||
+             (s_seeking && strcasecmp(ev->opponent_id, s_challenged) == 0))) {
+            stop_waiting(false);
+            snprintf(s_lerr, sizeof(s_lerr), "%s declined the challenge%s%s", s_challenged,
+                     ev->decline_reason[0] ? ":\n" : ".", ev->decline_reason);
+            update_panel();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* Our challenge, while we wait for the player. */
+static void poll_challenge(void)
+{
+    lichess_challenge_status_t cs;
+    lichess_challenge_status(&cs);
+    if (cs.id[0]) snprintf(s_challenge_id, sizeof(s_challenge_id), "%s", cs.id);
+    const char *why = NULL;
+    char text[160];
+    if (cs.state == LICHESS_CHALLENGE_FAILED) why = cs.err;
+    else if (cs.state == LICHESS_CHALLENGE_DECLINED) {
+        snprintf(text, sizeof(text), "%s declined the challenge.", s_challenged);
+        why = text;
+    } else if (cs.state == LICHESS_CHALLENGE_CANCELED) why = "The challenge ended without a game.";
+    else if (cs.state == LICHESS_CHALLENGE_ACCEPTED) {
+        if (!s_seek_closed_at) s_seek_closed_at = lv_tick_get();
+        else if (lv_tick_elaps(s_seek_closed_at) > 15000) why = "The challenge was accepted, but no game came.";
+    }
+    if (why) {
+        snprintf(s_lerr, sizeof(s_lerr), "%s", why);
+        stop_waiting(false);
+        update_panel();
+    }
+}
+
+/* The event stream: open while signed in (for that account); games from a
+ * seek or a challenge start here, and challenges to us arrive here. */
 static void poll_events(void)
 {
     const lichess_account_t *me = lichess_account();
     if (!me) {
         if (s_events_for[0]) lichess_events_stop();
         s_events_for[0] = '\0';
+        s_incoming_n = 0;
     } else if (strcmp(s_events_for, me->id) != 0 || lichess_events_state(NULL, 0) == LICHESS_EVENTS_OFF) {
         snprintf(s_events_for, sizeof(s_events_for), "%s", me->id);
+        s_incoming_n = 0;
         lichess_events_start();
     }
     lichess_event_t ev;
-    while (lichess_events_poll(&ev)) {
-        if (ev.kind == LICHESS_EVENT_GAME_START && s_seeking && s_mode == MODE_ONLINE &&
-            strcmp(ev.source, "lobby") == 0) {
-            lichess_seek_stop();
-            s_seeking = false;
-            begin_lichess_game();
-            lichess_session_start(ev.id);
-            lichess_session_poll(&s_lg, &s_lseen, &s_lst);
-            update_panel();
-        }
+    while (lichess_events_poll(&ev)) on_event(&ev);
+
+    char err[128];
+    lichess_challenge_answer_error(err, sizeof(err));
+    if (err[0] && s_accepted_id[0]) {
+        s_accepted_id[0] = '\0';
+        snprintf(s_lerr, sizeof(s_lerr), "%s", err);
+        update_panel();
+    } else if (s_accepted_id[0] && lv_tick_elaps(s_accepted_at) > 20000) {
+        s_accepted_id[0] = '\0';
+        snprintf(s_lerr, sizeof(s_lerr), "lichess did not start the game: try again.");
+        update_panel();
     }
-    if (s_seeking) {
-        char err[128];
+
+    if (s_seeking && s_challenged[0]) {
+        poll_challenge();
+    } else if (s_seeking) {
         lichess_seek_state_t st = lichess_seek_state(err, sizeof(err));
         if (st == LICHESS_SEEK_FAILED) {
             s_seeking = false;
@@ -435,6 +585,7 @@ static void poll_events(void)
             }
         }
     }
+    maybe_show_challenge();
 }
 
 static void poll_account(void);
@@ -453,8 +604,8 @@ static void poll_timer(lv_timer_t *t)
 static void leave_lichess(void)
 {
     if (!on_lichess()) return;
-    if (s_seeking) lichess_seek_stop();
-    s_seeking = false;
+    stop_waiting(true);
+    s_accepted_id[0] = '\0';
     if (lichess_live()) {
         int plies = lichess_game_ply_count(&s_lg);
         if (plies < 2) {
@@ -505,15 +656,85 @@ static void set_button_text(lv_obj_t *btn, const char *text)
     lv_label_set_text(lv_obj_get_child(btn, 0), text);
 }
 
+static offer_t current_offer(void)
+{
+    if (!lichess_live()) return OFFER_NONE;
+    bool white = s_human == CC_WHITE;
+    if (s_lg.opponent_gone) return OFFER_GONE;
+    if (white ? s_lg.btakeback : s_lg.wtakeback) return OFFER_TAKEBACK;
+    if (white ? s_lg.bdraw : s_lg.wdraw) return OFFER_DRAW;
+    if (white ? s_lg.wtakeback : s_lg.btakeback) return OFFER_MY_TAKEBACK;
+    if (white ? s_lg.wdraw : s_lg.bdraw) return OFFER_MY_DRAW;
+    return OFFER_NONE;
+}
+
+static void set_text_if_changed(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
+}
+
+static void update_offer(void)
+{
+    offer_t o = current_offer();
+    if (o != s_offer) {
+        s_offer = o;
+        s_offer_answered = false;
+    }
+    lv_obj_update_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN, o == OFFER_NONE);
+    if (o == OFFER_NONE) return;
+
+    char text[96];
+    const char *yes = NULL, *no = NULL;
+    const char *who = opponent_name();
+    switch (o) {
+    case OFFER_GONE: {
+        int left = s_gone_secs < 0 ? 0 : s_gone_secs - (int)(lv_tick_elaps(s_gone_at) / 1000);
+        if (left > 0) snprintf(text, sizeof(text), "%s left the game.\nYou can claim the win in %d s.", who, left);
+        else {
+            snprintf(text, sizeof(text), "%s left the game.", who);
+            yes = "Claim win";
+        }
+        break;
+    }
+    case OFFER_TAKEBACK:
+        snprintf(text, sizeof(text), "%s asks to take back a move.", who);
+        yes = "Accept"; no = "Decline";
+        break;
+    case OFFER_DRAW:
+        snprintf(text, sizeof(text), "%s offers a draw.", who);
+        yes = "Accept"; no = "Decline";
+        break;
+    case OFFER_MY_TAKEBACK:
+        snprintf(text, sizeof(text), "You asked to take back your move.");
+        break;
+    default:
+        snprintf(text, sizeof(text), "You offered a draw.");
+        break;
+    }
+    set_text_if_changed(s_ui.offer_text, text);
+    lv_obj_update_flag(s_ui.offer_yes, LV_OBJ_FLAG_HIDDEN, !yes);
+    lv_obj_update_flag(s_ui.offer_no, LV_OBJ_FLAG_HIDDEN, !no);
+    if (yes) set_text_if_changed(lv_obj_get_child(s_ui.offer_yes, 0), yes);
+    set_enabled(s_ui.offer_yes, !s_offer_answered);
+    set_enabled(s_ui.offer_no, !s_offer_answered);
+}
+
 static void update_lichess_status(void)
 {
     uint32_t color = PANEL_TEXT;
     const char *check = cc_in_check(s_ui.game) ? "\nCheck!" : "";
+    update_offer();
     if (s_mode == MODE_ONLINE && !s_lseen) {           /* no game yet: the seek */
-        if (s_seeking) {
+        if (s_seeking && s_challenged[0]) {
+            lv_label_set_text_fmt(s_ui.status, "Waiting for %s to accept\n(%s)...", s_challenged, s_seek_text);
+        } else if (s_seeking) {
             lv_label_set_text_fmt(s_ui.status, "Searching for an opponent\n(%s)...", s_seek_text);
+        } else if (s_accepted_id[0]) {
+            lv_label_set_text_fmt(s_ui.status, "Starting the game against %s...", s_accepted_name);
         } else {
-            lv_label_set_text(s_ui.status, s_lerr[0] ? s_lerr : "No game: tap New to search again.");
+            lv_label_set_text(s_ui.status, s_lerr[0] ? s_lerr
+                              : s_challenged[0] ? "No game: tap New to challenge again."
+                                                : "No game: tap New to search again.");
             color = s_lerr[0] ? ERROR_RED : PANEL_TEXT;
         }
         lv_obj_set_style_text_color(s_ui.status, lv_color_hex(color), 0);
@@ -521,8 +742,8 @@ static void update_lichess_status(void)
         lv_obj_add_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN);
         set_button_text(s_ui.resign, "Cancel");
         set_enabled(s_ui.resign, s_seeking);
-        set_button_text(s_ui.draw, "Draw");
         set_enabled(s_ui.draw, false);
+        set_enabled(s_ui.undo, false);
         return;
     }
     if (s_lst.state == LICHESS_SESSION_FAILED) {
@@ -545,12 +766,10 @@ static void update_lichess_status(void)
         lv_label_set_text(s_ui.status, s_lerr);
         color = ERROR_RED;
     } else {
-        bool offered = s_human == CC_WHITE ? s_lg.bdraw : s_lg.wdraw;
-        const char *offer = offered ? "\nYour opponent offers a draw" : "";
         if (s_lpending) lv_label_set_text(s_ui.status, "Sending your move...");
         else if (cc_side_to_move(s_ui.game) == s_human)
-            lv_label_set_text_fmt(s_ui.status, "Your move (vs %s)%s%s", opponent_name(), check, offer);
-        else lv_label_set_text_fmt(s_ui.status, "%s is thinking...%s", opponent_name(), offer);
+            lv_label_set_text_fmt(s_ui.status, "Your move (vs %s)%s", opponent_name(), check);
+        else lv_label_set_text_fmt(s_ui.status, "%s is thinking...", opponent_name());
     }
     lv_obj_set_style_text_color(s_ui.status, lv_color_hex(color), 0);
     board_view_set_input_enabled(s_ui.board, my_lichess_turn());
@@ -559,10 +778,11 @@ static void update_lichess_status(void)
     int plies = lichess_game_ply_count(&s_lg);
     set_button_text(s_ui.resign, plies < 2 ? "Abort" : "Resign");
     set_enabled(s_ui.resign, live);
-    bool they_offer = s_human == CC_WHITE ? s_lg.bdraw : s_lg.wdraw;
-    bool i_offer = s_human == CC_WHITE ? s_lg.wdraw : s_lg.bdraw;
-    set_button_text(s_ui.draw, they_offer ? "Accept" : "Draw");
-    set_enabled(s_ui.draw, live && plies >= 2 && !i_offer);
+    bool white = s_human == CC_WHITE;
+    bool draws = s_lg.wdraw || s_lg.bdraw, takebacks = s_lg.wtakeback || s_lg.btakeback;
+    set_enabled(s_ui.draw, live && plies >= 2 && !draws);
+    /* Undo asks the opponent to take back our last move. */
+    set_enabled(s_ui.undo, live && plies >= (white ? 1 : 2) && !takebacks && !s_lpending);
 }
 
 static void update_panel(void)
@@ -570,7 +790,7 @@ static void update_panel(void)
     cc_game_t *g = s_ui.game;
     bool lichess = on_lichess();
     lv_obj_update_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN, !lichess);
-    lv_obj_update_flag(s_ui.undo, LV_OBJ_FLAG_HIDDEN, lichess);
+    if (!lichess) lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_flag(s_ui.resign, LV_OBJ_FLAG_HIDDEN, !lichess);
     lv_obj_update_flag(s_ui.draw, LV_OBJ_FLAG_HIDDEN, !lichess);
     if (lichess) {
@@ -621,7 +841,13 @@ static void on_move(board_view_t *bv, const char *san, void *user)
 static void undo_clicked(lv_event_t *e)
 {
     (void)e;
-    if (on_lichess()) return;
+    if (on_lichess()) {
+        if (!lichess_live()) return;
+        s_lerr[0] = '\0';
+        lichess_session_send(LICHESS_ACTION_TAKEBACK_YES, NULL);   /* the opponent decides */
+        lv_obj_add_state(s_ui.undo, LV_STATE_DISABLED);
+        return;
+    }
     if (s_mode == MODE_FRIEND) {
         if (!cc_undo(s_ui.game)) return;
     } else {
@@ -653,8 +879,30 @@ static void draw_clicked(lv_event_t *e)
     (void)e;
     if (!lichess_live()) return;
     s_lerr[0] = '\0';
-    lichess_session_send(LICHESS_ACTION_DRAW_YES, NULL);    /* offers, or accepts an offer */
+    lichess_session_send(LICHESS_ACTION_DRAW_YES, NULL);
     lv_obj_add_state(s_ui.draw, LV_STATE_DISABLED);
+}
+
+static void offer_answered(lichess_action_t action)
+{
+    s_lerr[0] = '\0';
+    if (lichess_live() && lichess_session_send(action, NULL)) s_offer_answered = true;
+    update_panel();
+}
+
+static void offer_yes_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_offer == OFFER_GONE) offer_answered(LICHESS_ACTION_CLAIM_VICTORY);
+    else if (s_offer == OFFER_TAKEBACK) offer_answered(LICHESS_ACTION_TAKEBACK_YES);
+    else if (s_offer == OFFER_DRAW) offer_answered(LICHESS_ACTION_DRAW_YES);
+}
+
+static void offer_no_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_offer == OFFER_TAKEBACK) offer_answered(LICHESS_ACTION_TAKEBACK_NO);
+    else if (s_offer == OFFER_DRAW) offer_answered(LICHESS_ACTION_DRAW_NO);
 }
 
 /* ---- the "Resign this game?" box ---------------------------------------- */
@@ -678,9 +926,8 @@ static void confirm_clicked(lv_event_t *e)
 static void resign_clicked(lv_event_t *e)
 {
     (void)e;
-    if (s_seeking) {                                    /* Cancel the search */
-        lichess_seek_stop();
-        s_seeking = false;
+    if (s_seeking) {                                    /* Cancel the search or the challenge */
+        stop_waiting(true);
         s_lerr[0] = '\0';
         update_panel();
         return;
@@ -721,9 +968,17 @@ static void start_game(game_mode_t mode, color_pick_t pick, int level, int clock
         begin_lichess_game();
         memset(&s_lst, 0, sizeof(s_lst));
         s_seek_closed_at = 0;
+        s_challenge_id[0] = '\0';
+        snprintf(s_challenged, sizeof(s_challenged), "%s", s_pick_player);
         snprintf(s_seek_text, sizeof(s_seek_text), "%s %s", k_clocks[clock].label, rated ? "rated" : "casual");
-        s_seeking = lichess_seek_start(k_clocks[clock].limit_s, k_clocks[clock].increment_s, rated, colors[pick]);
-        if (!s_seeking) snprintf(s_lerr, sizeof(s_lerr), "Could not start the search");
+        int limit = k_clocks[clock].limit_s, inc = k_clocks[clock].increment_s;
+        if (s_challenged[0]) {
+            s_seeking = lichess_challenge_start(s_challenged, limit, inc, rated, colors[pick]);
+            if (!s_seeking) snprintf(s_lerr, sizeof(s_lerr), "Could not send the challenge");
+        } else {
+            s_seeking = lichess_seek_start(limit, inc, rated, colors[pick]);
+            if (!s_seeking) snprintf(s_lerr, sizeof(s_lerr), "Could not start the search");
+        }
         if (pick == PICK_RANDOM) s_human = CC_WHITE;
     }
     board_view_set_flipped(s_ui.board, mode != MODE_FRIEND && s_human == CC_BLACK);
@@ -741,7 +996,9 @@ static void style_choice(lv_obj_t *b, bool on)
 
 static bool clock_allowed(game_mode_t mode, int i)
 {
-    if (mode == MODE_ONLINE) return lichess_seek_clock_ok(k_clocks[i].limit_s, k_clocks[i].increment_s);
+    int limit = k_clocks[i].limit_s, inc = k_clocks[i].increment_s;
+    if (mode == MODE_ONLINE)       /* a challenge may be blitz; a seek rapid or slower */
+        return s_pick_player[0] ? lichess_challenge_clock_ok(limit, inc) : lichess_seek_clock_ok(limit, inc);
     return mode == MODE_LICHESS;
 }
 
@@ -749,6 +1006,9 @@ static void sync_dialog(void)
 {
     bool online = s_pick_mode == MODE_ONLINE;
     /* Online: lichess seeks rapid or slower only. */
+    lv_label_set_text_fmt(lv_obj_get_child(s_ui.player, 0), LV_SYMBOL_EDIT " %s",
+                          s_pick_player[0] ? s_pick_player : "Anyone");
+    set_enabled(s_ui.player, online);
     if (online && !clock_allowed(MODE_ONLINE, s_pick_clock))
         for (int i = 0; i < CLOCK_PICKS; i++)
             if (clock_allowed(MODE_ONLINE, i)) { s_pick_clock = i; break; }
@@ -793,6 +1053,7 @@ static void close_dialog(void)
     memset(s_ui.level, 0, sizeof(s_ui.level));
     memset(s_ui.clock, 0, sizeof(s_ui.clock));
     memset(s_ui.rated, 0, sizeof(s_ui.rated));
+    s_ui.player = NULL;
 }
 
 static void dialog_clicked(lv_event_t *e)
@@ -864,10 +1125,215 @@ static void finish_footer(lv_obj_t *mb, lv_obj_t *primary)
     lv_obj_set_flex_align(footer, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 }
 
+/* ---- a challenge to us ---------------------------------------------------- */
+
+/* Why the Tab5 cannot play it (NULL if it can), and lichess's decline key. */
+static const char *challenge_unplayable(const lichess_event_t *c, const char **reason)
+{
+    *reason = NULL;
+    if (c->variant[0] && strcmp(c->variant, "standard") != 0) {
+        *reason = "standard";
+        return "The Tab5 plays standard chess only.";
+    }
+    if (c->limit_s < 0) {
+        *reason = "timeControl";
+        return "The Tab5 plays games with a clock only.";
+    }
+    if (!lichess_challenge_clock_ok(c->limit_s, c->increment_s)) {
+        *reason = "tooFast";
+        return "Too fast: lichess lets the Tab5 play blitz or slower.";
+    }
+    return NULL;
+}
+
+static void close_challenge_box(void)
+{
+    if (!s_ui.challenge) return;
+    lv_msgbox_close_async(s_ui.challenge);
+    s_ui.challenge = s_ui.challenge_text = s_ui.challenge_accept = s_ui.challenge_decline = NULL;
+    s_ui.challenge_later = NULL;
+}
+
+typedef enum { ANSWER_LATER, ANSWER_DECLINE, ANSWER_ACCEPT } answer_t;
+
+static void challenge_answered(lv_event_t *e)
+{
+    answer_t a = (answer_t)(uintptr_t)lv_event_get_user_data(e);
+    if (!s_incoming_n) return;
+    lichess_event_t c = s_incoming[0];
+    close_challenge_box();
+    remove_incoming(c.id);                      /* "Later": it stays on lichess */
+    if (a == ANSWER_DECLINE) {
+        const char *reason;
+        challenge_unplayable(&c, &reason);
+        lichess_challenge_answer(c.id, false, reason);
+    } else if (a == ANSWER_ACCEPT) {
+        /* Leave what was on the board; the game comes on the event stream. */
+        if (on_lichess()) leave_lichess();
+        else save_game();
+        s_file[0] = '\0';
+        stop_engine();
+        s_mode = MODE_ONLINE;
+        s_human = c.color == 'b' ? CC_BLACK : CC_WHITE;
+        cc_reset(s_ui.game);
+        begin_lichess_game();
+        memset(&s_lst, 0, sizeof(s_lst));
+        s_challenged[0] = '\0';
+        snprintf(s_accepted_id, sizeof(s_accepted_id), "%s", c.id);
+        snprintf(s_accepted_name, sizeof(s_accepted_name), "%s", c.opponent);
+        s_accepted_at = lv_tick_get();
+        if (!lichess_challenge_answer(c.id, true, NULL)) {
+            s_accepted_id[0] = '\0';
+            snprintf(s_lerr, sizeof(s_lerr), "Could not accept the challenge");
+        }
+        board_view_set_flipped(s_ui.board, s_human == CC_BLACK);
+        board_view_refresh(s_ui.board);
+        update_panel();
+    }
+}
+
+/* Show the oldest challenge to us, when nothing else is on screen. */
+static void maybe_show_challenge(void)
+{
+    if (!s_incoming_n || s_ui.challenge || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.name_box) return;
+    if (lichess_live() || s_accepted_id[0]) return;     /* after this game */
+    const lichess_event_t *c = &s_incoming[0];
+    lv_obj_t *mb = new_box("Challenge", 760);
+    s_ui.challenge = mb;
+    lv_obj_t *content = lv_msgbox_get_content(mb);
+    lv_obj_set_style_pad_all(content, 16, 0);
+
+    char who[64], rating[16] = "", clock[24], text[320];
+    snprintf(who, sizeof(who), "%s%s%s", c->opponent_title, c->opponent_title[0] ? " " : "",
+             c->opponent[0] ? c->opponent : c->opponent_id);
+    if (c->opponent_rating > 0) snprintf(rating, sizeof(rating), " (%d)", c->opponent_rating);
+    if (c->limit_s >= 0) {
+        if (c->limit_s % 60 == 0) snprintf(clock, sizeof(clock), "%d+%d", c->limit_s / 60, c->increment_s);
+        else snprintf(clock, sizeof(clock), "%d s+%d", c->limit_s, c->increment_s);
+    } else snprintf(clock, sizeof(clock), "%s", c->days ? "Correspondence" : "Unlimited");
+    const char *colour = c->color == 'w' ? "you play white" : c->color == 'b' ? "you play black" : "random colours";
+    const char *reason;
+    const char *unplayable = challenge_unplayable(c, &reason);
+    const char *note = unplayable ? unplayable
+                     : s_seeking ? "The search for an opponent will stop."
+                     : (!on_lichess() && cc_status(s_ui.game) == CC_ONGOING && cc_ply_count(s_ui.game) > 0)
+                       ? "The current game will be saved." : "";
+    snprintf(text, sizeof(text), "%s%s challenges you.\n%s %s %s, %s.%s%s", who, rating, clock,
+             c->rated ? "rated" : "casual", c->speed, colour, note[0] ? "\n\n" : "", note);
+    s_ui.challenge_text = lv_label_create(content);
+    lv_label_set_text(s_ui.challenge_text, text);
+    lv_obj_set_width(s_ui.challenge_text, lv_pct(100));
+
+    s_ui.challenge_later = lv_msgbox_add_footer_button(mb, "Later");
+    s_ui.challenge_decline = lv_msgbox_add_footer_button(mb, "Decline");
+    s_ui.challenge_accept = lv_msgbox_add_footer_button(mb, "Accept");
+    style_dialog_button(s_ui.challenge_later, 180, challenge_answered, (void *)(uintptr_t)ANSWER_LATER);
+    style_dialog_button(s_ui.challenge_decline, 180, challenge_answered, (void *)(uintptr_t)ANSWER_DECLINE);
+    style_dialog_button(s_ui.challenge_accept, 180, challenge_answered, (void *)(uintptr_t)ANSWER_ACCEPT);
+    finish_footer(mb, s_ui.challenge_accept);
+    set_enabled(s_ui.challenge_accept, unplayable == NULL);
+}
+
+/* ---- the player's name (online: challenge them) ------------------------- */
+
+static void close_name_box(void)
+{
+    lv_obj_delete_async(s_ui.name_box);
+    s_ui.name_box = s_ui.name_ta = s_ui.name_ok = s_ui.name_anyone = s_ui.name_hint = NULL;
+}
+
+static void name_apply(const char *name)
+{
+    if (name[0] && !lichess_username_ok(name)) {
+        lv_label_set_text(s_ui.name_hint, "A lichess name: 2 to 30 letters, digits, _ or -");
+        lv_obj_set_style_text_color(s_ui.name_hint, lv_color_hex(ERROR_RED), 0);
+        return;
+    }
+    snprintf(s_pick_player, sizeof(s_pick_player), "%s", name);
+    if (name[0]) hal_storage_set_str("friend", name);   /* offered again next time */
+    close_name_box();
+    if (s_ui.dialog) sync_dialog();
+}
+
+static void name_ok_clicked(lv_event_t *e)
+{
+    (void)e;
+    name_apply(lv_textarea_get_text(s_ui.name_ta));
+}
+
+static void name_anyone_clicked(lv_event_t *e)
+{
+    (void)e;
+    name_apply("");
+}
+
+static void name_keyboard_event(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_READY) name_apply(lv_textarea_get_text(s_ui.name_ta));
+    else if (lv_event_get_code(e) == LV_EVENT_CANCEL) close_name_box();
+}
+
+static void player_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_ui.name_box) return;
+    lv_obj_t *box = lv_obj_create(lv_layer_top());     /* above the dialog */
+    s_ui.name_box = box;
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, 1280, 720);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0x161512), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_font(box, FONT, 0);
+    lv_obj_set_style_text_color(box, lv_color_hex(PANEL_TEXT), 0);
+    lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE);       /* nothing under it takes taps */
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *title = lv_label_create(box);
+    lv_label_set_text(title, "Challenge a lichess player");
+    lv_obj_set_pos(title, 40, 28);
+    s_ui.name_ta = lv_textarea_create(box);
+    lv_textarea_set_one_line(s_ui.name_ta, true);
+    lv_textarea_set_max_length(s_ui.name_ta, LICHESS_USERNAME_MAX - 2);
+    lv_textarea_set_accepted_chars(s_ui.name_ta,
+                                   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
+    lv_textarea_set_placeholder_text(s_ui.name_ta, "lichess name");
+    lv_textarea_set_text(s_ui.name_ta, s_pick_player);
+    lv_obj_set_style_bg_color(s_ui.name_ta, lv_color_hex(PANEL_BG), 0);
+    lv_obj_set_style_border_color(s_ui.name_ta, lv_color_hex(ACCENT), 0);
+    lv_obj_set_style_text_color(s_ui.name_ta, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_color(s_ui.name_ta, lv_color_hex(0xFFFFFF), LV_PART_CURSOR);
+    lv_obj_set_style_text_color(s_ui.name_ta, lv_color_hex(PANEL_MUTED), LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_size(s_ui.name_ta, 600, 64);
+    lv_obj_set_pos(s_ui.name_ta, 40, 80);
+    lv_obj_add_state(s_ui.name_ta, LV_STATE_FOCUSED);   /* shows the cursor */
+    s_ui.name_anyone = dialog_button(box, "Anyone", 200, name_anyone_clicked, NULL);
+    lv_obj_set_pos(s_ui.name_anyone, 820, 80);
+    s_ui.name_ok = dialog_button(box, "OK", 200, name_ok_clicked, NULL);
+    lv_obj_set_style_bg_color(s_ui.name_ok, lv_color_hex(ACCENT), 0);
+    lv_obj_set_pos(s_ui.name_ok, 1040, 80);
+    s_ui.name_hint = lv_label_create(box);
+    lv_label_set_text(s_ui.name_hint, "They get the challenge on lichess. \"Anyone\" searches for an opponent.");
+    lv_obj_set_style_text_color(s_ui.name_hint, lv_color_hex(PANEL_MUTED), 0);
+    lv_obj_set_pos(s_ui.name_hint, 40, 164);
+
+    lv_obj_t *kb = lv_keyboard_create(box);
+    lv_obj_set_size(kb, 1280, 470);
+    lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_text_font(kb, FONT, LV_PART_ITEMS);
+    lv_keyboard_set_textarea(kb, s_ui.name_ta);
+    lv_obj_add_event_cb(kb, name_keyboard_event, LV_EVENT_ALL, NULL);
+}
+
 static void new_game_clicked(lv_event_t *e)
 {
     (void)e;
     if ((s_pick_mode == MODE_LICHESS || s_pick_mode == MODE_ONLINE) && !lichess_account()) s_pick_mode = MODE_COMPUTER;
+    if (!s_pick_player_loaded) {                /* the last player challenged */
+        s_pick_player_loaded = true;
+        if (!hal_storage_get_str("friend", s_pick_player, sizeof(s_pick_player)) ||
+            !lichess_username_ok(s_pick_player))
+            s_pick_player[0] = '\0';
+    }
     lv_obj_t *mb = new_box("New game", 960);
     s_ui.dialog = mb;
 
@@ -894,6 +1360,11 @@ static void new_game_clicked(lv_event_t *e)
     row = dialog_row(content, "Online");
     s_ui.rated[0] = dialog_button(row, "Casual", 160, choice_clicked, NULL);
     s_ui.rated[1] = dialog_button(row, "Rated", 160, choice_clicked, NULL);
+    lv_obj_t *vs = lv_label_create(row);
+    lv_label_set_text(vs, "  vs");
+    s_ui.player = dialog_button(row, "", 330, player_clicked, NULL);   /* anyone, or a player by name */
+    lv_label_set_long_mode(lv_obj_get_child(s_ui.player, 0), LV_LABEL_LONG_DOT);
+    lv_obj_set_width(lv_obj_get_child(s_ui.player, 0), 300);
 
     const char *note = NULL;
     if (lichess_live()) note = lichess_game_ply_count(&s_lg) < 2 ? "Your lichess game will be aborted."
@@ -1070,7 +1541,7 @@ static lv_obj_t *panel_button(lv_obj_t *parent, const char *text, lv_event_cb_t 
     lv_obj_set_flex_grow(b, 1);
     lv_obj_set_style_bg_color(b, lv_color_hex(BUTTON_BG), 0);
     lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
-    lv_obj_set_style_pad_hor(b, 6, 0);
+    lv_obj_set_style_pad_hor(b, 2, 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
@@ -1162,17 +1633,44 @@ void app_ui_create(const char *platform_name)
     lv_obj_set_style_text_font(s_ui.moves, FONT, 0);
     lv_obj_set_scroll_dir(s_ui.moves, LV_DIR_VER);
 
+    s_ui.offer = lv_obj_create(panel);
+    lv_obj_remove_style_all(s_ui.offer);
+    lv_obj_set_size(s_ui.offer, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_ui.offer, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_ui.offer, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_bg_color(s_ui.offer, lv_color_hex(CLOCK_ON_BG), 0);
+    lv_obj_set_style_bg_opa(s_ui.offer, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_ui.offer, 8, 0);
+    lv_obj_set_style_pad_all(s_ui.offer, 10, 0);
+    lv_obj_set_style_pad_column(s_ui.offer, 10, 0);
+    lv_obj_remove_flag(s_ui.offer, LV_OBJ_FLAG_SCROLLABLE);
+    s_ui.offer_text = panel_label(s_ui.offer, FONT, 0xFFFFFF);
+    lv_obj_set_width(s_ui.offer_text, 1);
+    lv_obj_set_flex_grow(s_ui.offer_text, 1);
+    lv_label_set_text(s_ui.offer_text, "");
+    s_ui.offer_yes = panel_button(s_ui.offer, "Accept", offer_yes_clicked);
+    s_ui.offer_no = panel_button(s_ui.offer, "Decline", offer_no_clicked);
+    lv_obj_set_flex_grow(s_ui.offer_yes, 0);
+    lv_obj_set_flex_grow(s_ui.offer_no, 0);
+    lv_obj_set_style_pad_hor(s_ui.offer_yes, 14, 0);
+    lv_obj_set_style_pad_hor(s_ui.offer_no, 14, 0);
+    lv_obj_set_width(s_ui.offer_yes, LV_SIZE_CONTENT);
+    lv_obj_set_width(s_ui.offer_no, LV_SIZE_CONTENT);
+    lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
+
     lv_obj_t *buttons = lv_obj_create(panel);
     lv_obj_remove_style_all(buttons);
     lv_obj_set_size(buttons, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(buttons, 12, 0);
-    s_ui.new_game = panel_button(buttons, LV_SYMBOL_PLUS " New", new_game_clicked);
-    s_ui.undo = panel_button(buttons, LV_SYMBOL_LEFT " Undo", undo_clicked);
+    lv_obj_set_style_pad_column(buttons, 8, 0);
+    s_ui.new_game = panel_button(buttons, "New", new_game_clicked);
+    s_ui.undo = panel_button(buttons, "Undo", undo_clicked);
     s_ui.retry = panel_button(buttons, LV_SYMBOL_REFRESH " Retry", retry_clicked);
     s_ui.resign = panel_button(buttons, "Resign", resign_clicked);
     s_ui.draw = panel_button(buttons, "Draw", draw_clicked);
-    s_ui.flip = panel_button(buttons, LV_SYMBOL_LOOP " Flip", flip_clicked);
+    s_ui.flip = panel_button(buttons, LV_SYMBOL_LOOP, flip_clicked);   /* room for five buttons */
+    lv_obj_set_flex_grow(s_ui.flip, 0);
+    lv_obj_set_width(s_ui.flip, 64);
     lv_obj_set_style_bg_color(s_ui.retry, lv_color_hex(ERROR_RED), 0);
     lv_obj_add_flag(s_ui.retry, LV_OBJ_FLAG_HIDDEN);
 

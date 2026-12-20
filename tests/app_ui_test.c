@@ -389,7 +389,8 @@ static void test_vs_lichess(void)
     tap_obj(ui->start);
     run(50);
     CHECK(ui->dialog == NULL);
-    CHECK(!hidden(ui->clocks) && hidden(ui->undo) && !hidden(ui->resign) && !hidden(ui->draw));
+    CHECK(!hidden(ui->clocks) && !hidden(ui->undo) && !hidden(ui->resign) && !hidden(ui->draw));
+    CHECK(disabled(ui->undo) && hidden(ui->offer));
     CHECK(cc_ply_count(ui->game) == 0);
 
     CHECK(wait_status("Connecting to lichess..."));
@@ -437,6 +438,9 @@ static void test_vs_lichess(void)
     fake_http_live_push(LG_STATE("e2e4 e7e5", 297000, 298000, "started", ",\"wdraw\":true"));
     CHECK(wait_status("Your move (vs lichess AI level 3)"));
     CHECK(disabled(ui->draw));                          /* already offered */
+    CHECK(!hidden(ui->offer) && strcmp(lv_label_get_text(ui->offer_text), "You offered a draw.") == 0);
+    CHECK(hidden(ui->offer_yes) && hidden(ui->offer_no));
+    CHECK(!disabled(ui->undo));                         /* a takeback can still be asked */
 
     /* Resign, after a second thought. */
     tap_obj(ui->resign);
@@ -503,6 +507,9 @@ static void test_leave_lichess(void)
     "\"source\":\"lobby\",\"speed\":\"rapid\",\"rated\":true,\"opponent\":{\"id\":\"someone\"," \
     "\"username\":\"SomeOne\",\"rating\":1612},\"isMyTurn\":false,\"secondsLeft\":600}}"
 
+static bool offer_shown(void) { return !hidden(ui->offer); }
+static bool offer_gone(void) { return hidden(ui->offer); }
+
 static void test_online(void)
 {
     sign_in();
@@ -549,10 +556,53 @@ static void test_online(void)
     run(500);
     shot("16_online_game");
 
-    /* The opponent resigns. */
-    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4", 598000, 600000, "resign", ",\"winner\":\"black\""));
+    /* The opponent offers a draw: declined. */
+    fake_http_reply_for("/draw/no", 200, "{\"ok\":true}");
+    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4", 598000, 600000, "started", ",\"wdraw\":true"));
+    CHECK(wait_until(offer_shown));
+    CHECK(strcmp(lv_label_get_text(ui->offer_text), "SomeOne offers a draw.") == 0);
+    CHECK(strcmp(button_text(ui->offer_yes), "Accept") == 0 && !hidden(ui->offer_no));
+    CHECK(disabled(ui->draw));
+    run(500);
+    shot("17_draw_offer");
+    tap_obj(ui->offer_no);
+    CHECK(disabled(ui->offer_yes) && disabled(ui->offer_no));   /* answered: wait for lichess */
+    CHECK(wait_request("/draw/no"));
+    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4", 598000, 600000, "started", ""));
+    CHECK(wait_until(offer_gone));
+
+    /* We reply; the opponent asks for a takeback: accepted. */
+    fake_http_reply_for("/move/e7e5", 200, "{\"ok\":true}");
+    fake_http_reply_for("/takeback/yes", 200, "{\"ok\":true}");
+    play("e7e5");
+    CHECK(wait_request("/move/e7e5"));
+    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4 e7e5", 598000, 597000, "started", ",\"wtakeback\":true"));
+    CHECK(wait_until(offer_shown));
+    CHECK(strcmp(lv_label_get_text(ui->offer_text), "SomeOne asks to take back a move.") == 0);
+    CHECK(disabled(ui->undo));                          /* one takeback at a time */
+    tap_obj(ui->offer_yes);
+    CHECK(wait_request("/takeback/yes"));
+    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4", 598000, 597000, "started", ""));
+    CHECK(wait_status("Your move (vs SomeOne)"));
+    CHECK(hidden(ui->offer) && cc_ply_count(ui->game) == 1);
+
+    /* The opponent leaves: after lichess's countdown, claim the win. */
+    fake_http_reply_for("/claim-victory", 200, "{\"ok\":true}");
+    fake_http_live_push_to("/game/stream/Seek0001", "{\"type\":\"opponentGone\",\"gone\":true,\"claimWinInSeconds\":2}");
+    CHECK(wait_until(offer_shown));
+    CHECK(strcmp(lv_label_get_text(ui->offer_text), "SomeOne left the game.\nYou can claim the win in 2 s.") == 0);
+    CHECK(hidden(ui->offer_yes) && hidden(ui->offer_no));
+    run(2100);
+    CHECK(strcmp(lv_label_get_text(ui->offer_text), "SomeOne left the game.") == 0);
+    CHECK(!hidden(ui->offer_yes) && strcmp(button_text(ui->offer_yes), "Claim win") == 0);
+    run(300);
+    shot("18_claim_win");
+    tap_obj(ui->offer_yes);
+    CHECK(wait_request("/claim-victory"));
+    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4", 598000, 597000, "timeout", ",\"winner\":\"black\""));
     fake_http_live_close_to("/game/stream/Seek0001", 200);
-    CHECK(wait_status("White resigned\n0-1"));
+    CHECK(wait_status("Black wins: White left\n0-1"));
+    CHECK(hidden(ui->offer));
     const char *pgn = saved(app_ui_game_file());
     CHECK(strstr(pgn, "[Event \"Rated rapid game\"]") != NULL);
     CHECK(strstr(pgn, "[Site \"https://lichess.org/Seek0001\"]") != NULL);
@@ -570,6 +620,176 @@ static void test_online(void)
     fake_http_live_close_to("/api/board/seek", 200);
     run(300);
     CHECK(status_is("No game: tap New to search again."));   /* a closed seek after Cancel changes nothing */
+    new_game(0, 0, 1);                                  /* back to a friend */
+}
+
+/* Challenges: one we send to a player by name, and ones sent to us. */
+#define CHAL_OUT \
+    "{\"id\":\"Chal0001\",\"status\":\"created\",\"challenger\":{\"id\":\"tab5tester\",\"name\":\"Tab5Tester\"}," \
+    "\"destUser\":{\"id\":\"friend1\",\"name\":\"Friend1\"},\"variant\":{\"key\":\"standard\"},\"rated\":false," \
+    "\"speed\":\"blitz\",\"timeControl\":{\"type\":\"clock\",\"limit\":300,\"increment\":3},\"color\":\"white\"," \
+    "\"direction\":\"out\""
+#define CHAL_START(id) \
+    "{\"type\":\"gameStart\",\"game\":{\"gameId\":\"" id "\",\"color\":\"white\",\"source\":\"friend\"," \
+    "\"speed\":\"blitz\",\"rated\":false,\"opponent\":{\"id\":\"friend1\",\"username\":\"Friend1\"}}}"
+#define CHAL_FULL(id) \
+    "{\"id\":\"" id "\",\"speed\":\"blitz\",\"rated\":false,\"type\":\"gameFull\"," \
+    "\"clock\":{\"initial\":300000,\"increment\":3000}," \
+    "\"white\":{\"id\":\"tab5tester\",\"name\":\"Tab5Tester\",\"rating\":1500}," \
+    "\"black\":{\"id\":\"friend1\",\"name\":\"Friend1\",\"rating\":1450},\"initialFen\":\"startpos\"," \
+    "\"state\":{\"type\":\"gameState\",\"moves\":\"\",\"wtime\":300000,\"btime\":300000," \
+    "\"winc\":3000,\"binc\":3000,\"status\":\"started\"}}"
+/* To us from SomeOne: `id`, the clock, the variant. */
+#define CHAL_IN(id, limit, inc, variant) \
+    "{\"type\":\"challenge\",\"challenge\":{\"id\":\"" id "\",\"status\":\"created\"," \
+    "\"challenger\":{\"id\":\"someone\",\"name\":\"SomeOne\",\"rating\":1612,\"title\":\"FM\"}," \
+    "\"destUser\":{\"id\":\"tab5tester\",\"name\":\"Tab5Tester\"},\"variant\":{\"key\":\"" variant "\"}," \
+    "\"rated\":true,\"speed\":\"rapid\",\"timeControl\":{\"type\":\"clock\",\"limit\":" #limit "," \
+    "\"increment\":" #inc "},\"color\":\"black\",\"finalColor\":\"black\",\"direction\":\"in\"}}"
+
+static bool name_box_closed(void) { return ui->name_box == NULL; }
+static bool challenge_shown(void) { return ui->challenge != NULL; }
+static bool challenge_closed(void) { return ui->challenge == NULL; }
+
+static void type_name(const char *name)
+{
+    tap_obj(ui->player);
+    CHECK(ui->name_box != NULL);
+    if (!ui->name_box) return;
+    lv_textarea_set_text(ui->name_ta, name);
+    tap_obj(ui->name_ok);
+    run(50);
+}
+
+static void test_challenges(void)
+{
+    sign_in();
+    fake_http_reset();
+    fake_http_live_open("/api/stream/event");
+    fake_http_live_open("/api/challenge/Friend1");
+    fake_http_live_open("/game/stream/Chal0001");
+    fake_http_live_push_to("/api/stream/event", "");
+
+    /* Pick a player: a bad name is refused, a good one makes blitz possible. */
+    tap_obj(ui->new_game);
+    tap_obj(ui->opponent[3]);
+    CHECK(strcmp(button_text(ui->player), LV_SYMBOL_EDIT " Anyone") == 0 && disabled(ui->clock[0]));
+    type_name("x");
+    CHECK(ui->name_box != NULL);                        /* still open: too short */
+    if (ui->name_box) CHECK(strncmp(lv_label_get_text(ui->name_hint), "A lichess name", 14) == 0);
+    run(300);
+    shot("19_challenge_name");
+    lv_textarea_set_text(ui->name_ta, "Friend1");
+    tap_obj(ui->name_ok);
+    CHECK(wait_until(name_box_closed));
+    CHECK(strcmp(button_text(ui->player), LV_SYMBOL_EDIT " Friend1") == 0);
+    CHECK(!disabled(ui->clock[0]));                     /* a challenge may be blitz */
+    tap_obj(ui->color[0]);
+    tap_obj(ui->clock[0]);
+    tap_obj(ui->rated[0]);
+    run(300);
+    shot("20_challenge_dialog");
+    tap_obj(ui->start);
+    run(50);
+    CHECK(wait_status("Waiting for Friend1 to accept\n(5+3 casual)..."));
+    CHECK(wait_request("/api/challenge/Friend1"));
+    CHECK(strcmp(fake_http_find("/api/challenge/Friend1")->body,
+                 "rated=false&clock.limit=300&clock.increment=3&color=white&keepAliveStream=true") == 0);
+    CHECK(strcmp(button_text(ui->resign), "Cancel") == 0 && !disabled(ui->resign));
+
+    /* Accepted: the game comes on the event stream, with the challenge's id. */
+    fake_http_live_push_to("/api/challenge/Friend1", CHAL_OUT "}");
+    run(300);
+    fake_http_live_push_to("/api/stream/event", CHAL_START("Chal0001"));
+    CHECK(wait_request("/game/stream/Chal0001"));
+    fake_http_live_push_to("/game/stream/Chal0001", CHAL_FULL("Chal0001"));
+    CHECK(wait_status("Your move (vs Friend1)"));
+    fake_http_live_push_to("/api/challenge/Friend1", "{\"done\":\"accepted\"}");
+    fake_http_live_close_to("/api/challenge/Friend1", 200);
+    run(300);
+    CHECK(fake_http_find("/cancel") == NULL);           /* the game must not be aborted */
+    fake_http_live_push_to("/game/stream/Chal0001", LG_STATE("", 300000, 300000, "aborted", ""));
+    fake_http_live_close_to("/game/stream/Chal0001", 200);
+    CHECK(wait_status("Game aborted\n"));
+
+    /* Declined, with lichess's reason. */
+    fake_http_live_open("/api/challenge/Friend1");
+    new_game(3, 0, 1);
+    CHECK(wait_status("Waiting for Friend1 to accept\n(5+3 casual)..."));
+    fake_http_live_push_to("/api/challenge/Friend1", CHAL_OUT "}");
+    run(300);
+    fake_http_live_push_to("/api/stream/event", "{\"type\":\"challengeDeclined\",\"challenge\":" CHAL_OUT
+                           ",\"declineReason\":\"I'm not accepting challenges at the moment.\"}}");
+    CHECK(wait_status("Friend1 declined the challenge:\nI'm not accepting challenges at the moment."));
+    fake_http_live_push_to("/api/challenge/Friend1", "{\"done\":\"declined\"}");
+    fake_http_live_close_to("/api/challenge/Friend1", 200);
+    run(300);
+    CHECK(status_is("Friend1 declined the challenge:\nI'm not accepting challenges at the moment."));
+
+    /* Back to "Anyone" for the next tests. */
+    tap_obj(ui->new_game);
+    tap_obj(ui->player);
+    if (ui->name_box) tap_obj(ui->name_anyone);
+    CHECK(wait_until(name_box_closed));
+    CHECK(strcmp(button_text(ui->player), LV_SYMBOL_EDIT " Anyone") == 0);
+    tap_obj(ui->opponent[0]);
+    tap_obj(ui->start);
+    run(50);
+
+    /* A challenge to us: Accept. */
+    fake_http_reply_for("/api/challenge/InCh0001/accept", 200, "{\"ok\":true}");
+    fake_http_live_open("/game/stream/InCh0001");
+    play("e2e4");                                       /* a game on the board: it is saved */
+    fake_http_live_push_to("/api/stream/event", CHAL_IN("InCh0001", 600, 0, "standard"));
+    CHECK(wait_until(challenge_shown));
+    if (!ui->challenge) return;
+    CHECK(strcmp(lv_label_get_text(ui->challenge_text),
+                 "FM SomeOne (1612) challenges you.\n10+0 rated rapid, you play white.\n\n"
+                 "The current game will be saved.") == 0);
+    CHECK(!disabled(ui->challenge_accept));
+    run(300);
+    shot("21_challenge_in");
+    tap_obj(ui->challenge_accept);
+    CHECK(wait_until(challenge_closed));
+    CHECK(wait_status("Starting the game against SomeOne..."));
+    CHECK(wait_request("/api/challenge/InCh0001/accept"));
+    fake_http_live_push_to("/api/stream/event", "{\"type\":\"gameStart\",\"game\":{\"gameId\":\"InCh0001\","
+                           "\"color\":\"white\",\"source\":\"friend\",\"opponent\":{\"id\":\"someone\"}}}");
+    CHECK(wait_request("/game/stream/InCh0001"));
+    fake_http_live_push_to("/game/stream/InCh0001", CHAL_FULL("InCh0001"));
+    CHECK(wait_status("Your move (vs Friend1)"));
+    /* Another one during the game waits until it is over. */
+    fake_http_live_push_to("/api/stream/event", CHAL_IN("InCh0002", 60, 0, "standard"));
+    run(500);
+    CHECK(ui->challenge == NULL);
+    fake_http_live_push_to("/game/stream/InCh0001", LG_STATE("", 300000, 300000, "aborted", ""));
+    fake_http_live_close_to("/game/stream/InCh0001", 200);
+    CHECK(wait_until(challenge_shown));
+    if (!ui->challenge) return;
+
+    /* Bullet: the Tab5 cannot play it; Decline says why. */
+    CHECK(strstr(lv_label_get_text(ui->challenge_text), "Too fast") != NULL && disabled(ui->challenge_accept));
+    fake_http_reply_for("/api/challenge/InCh0002/decline", 200, "{\"ok\":true}");
+    tap_obj(ui->challenge_decline);
+    CHECK(wait_request("/api/challenge/InCh0002/decline"));
+    CHECK(strcmp(fake_http_find("/InCh0002/decline")->body, "reason=tooFast") == 0);
+
+    /* A variant; then cancelled by the challenger while shown. */
+    fake_http_live_push_to("/api/stream/event", CHAL_IN("InCh0003", 600, 0, "chess960"));
+    CHECK(wait_until(challenge_shown));
+    if (ui->challenge) CHECK(strstr(lv_label_get_text(ui->challenge_text), "standard chess only") != NULL);
+    fake_http_live_push_to("/api/stream/event", "{\"type\":\"challengeCanceled\",\"challenge\":{\"id\":\"InCh0003\","
+                           "\"challenger\":{\"id\":\"someone\"},\"direction\":\"in\"}}");
+    CHECK(wait_until(challenge_closed));
+
+    /* Later: closed, not answered. */
+    fake_http_live_push_to("/api/stream/event", CHAL_IN("InCh0004", 600, 0, "standard"));
+    CHECK(wait_until(challenge_shown));
+    int before = fake_http_count();
+    tap_obj(ui->challenge_later);
+    CHECK(wait_until(challenge_closed));
+    run(300);
+    CHECK(ui->challenge == NULL && fake_http_count() == before);
     new_game(0, 0, 1);                                  /* back to a friend */
 }
 
@@ -650,6 +870,7 @@ int main(void)
     test_vs_lichess();
     test_leave_lichess();
     test_online();
+    test_challenges();
     test_account_box();
 
     char cmd[600];

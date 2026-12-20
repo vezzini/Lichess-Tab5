@@ -1,6 +1,5 @@
 #include "lichess/lichess_seek.h"
 #include "hal/http_client.h"
-#include "cJSON.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,27 +44,12 @@ static void set_state(unsigned gen, lichess_seek_state_t st, const char *err)
     pthread_mutex_unlock(&s_lock);
 }
 
-/* lichess's errors: {"error": "..."} or, for form fields, {"error": {"time": ["..."]}}. */
-static void error_text(const char *line, char *out, size_t len)
-{
-    cJSON *root = cJSON_Parse(line);
-    const cJSON *e = cJSON_GetObjectItemCaseSensitive(root, "error");
-    if (cJSON_IsString(e)) {
-        snprintf(out, len, "lichess: %s", e->valuestring);
-    } else if (cJSON_IsObject(e) && e->child) {
-        const cJSON *first = cJSON_IsArray(e->child) ? e->child->child : e->child;
-        snprintf(out, len, "lichess: %s%s%s", e->child->string ? e->child->string : "",
-                 e->child->string ? ": " : "", cJSON_IsString(first) ? first->valuestring : "not accepted");
-    }
-    cJSON_Delete(root);
-}
-
 static bool on_line(const char *line, size_t len, void *user)
 {
     (void)len;
     seek_t *sk = user;
     if (!current(sk->gen)) return false;                 /* withdrawn: close the connection */
-    if (line && line[0] == '{') error_text(line, sk->error, sizeof(sk->error));
+    if (line && line[0] == '{') lichess_error_text(line, sk->error, sizeof(sk->error));
     return true;
 }
 

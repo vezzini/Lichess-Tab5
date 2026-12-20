@@ -189,7 +189,10 @@ static void *action_thread(void *arg)
         case LICHESS_ACTION_RESIGN:   ok = lichess_resign(job.game_id, err, sizeof(err)); break;
         case LICHESS_ACTION_ABORT:    ok = lichess_abort(job.game_id, err, sizeof(err)); break;
         case LICHESS_ACTION_DRAW_YES: ok = lichess_draw(job.game_id, true, err, sizeof(err)); break;
-        default:                      ok = lichess_draw(job.game_id, false, err, sizeof(err)); break;
+        case LICHESS_ACTION_DRAW_NO:  ok = lichess_draw(job.game_id, false, err, sizeof(err)); break;
+        case LICHESS_ACTION_TAKEBACK_YES: ok = lichess_takeback(job.game_id, true, err, sizeof(err)); break;
+        case LICHESS_ACTION_TAKEBACK_NO:  ok = lichess_takeback(job.game_id, false, err, sizeof(err)); break;
+        default:                      ok = lichess_claim_victory(job.game_id, err, sizeof(err)); break;
         }
         if (!ok) {
             pthread_mutex_lock(&s_lock);

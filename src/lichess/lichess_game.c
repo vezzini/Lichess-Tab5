@@ -48,6 +48,8 @@ static void parse_state(lichess_game_t *g, const cJSON *st)
     copy_str(g->winner, sizeof(g->winner), st, "winner");
     g->wdraw = get_bool(st, "wdraw");        /* omitted unless offering */
     g->bdraw = get_bool(st, "bdraw");
+    g->wtakeback = get_bool(st, "wtakeback");
+    g->btakeback = get_bool(st, "btakeback");
 }
 
 lichess_line_t lichess_game_apply_line(lichess_game_t *g, const char *line)
@@ -198,6 +200,42 @@ bool lichess_challenge_ai(int level, int limit_s, int increment_s, lichess_color
     return game_id[0] != '\0';
 }
 
+bool lichess_challenge_accept(const char *challenge_id, char *err, size_t err_len)
+{
+    char path[96], reply[256];
+    snprintf(path, sizeof(path), "/api/challenge/%s/accept", challenge_id);
+    return post(path, NULL, NULL, reply, sizeof(reply), NULL, err, err_len);
+}
+
+bool lichess_challenge_decline(const char *challenge_id, const char *reason, char *err, size_t err_len)
+{
+    char path[96], body[48], reply[256];
+    snprintf(path, sizeof(path), "/api/challenge/%s/decline", challenge_id);
+    snprintf(body, sizeof(body), "reason=%s", reason ? reason : "generic");
+    return post(path, "application/x-www-form-urlencoded", body, reply, sizeof(reply), NULL, err, err_len);
+}
+
+bool lichess_challenge_cancel(const char *challenge_id, char *err, size_t err_len)
+{
+    char path[96], reply[256];
+    snprintf(path, sizeof(path), "/api/challenge/%s/cancel", challenge_id);
+    return post(path, NULL, NULL, reply, sizeof(reply), NULL, err, err_len);
+}
+
+void lichess_error_text(const char *line, char *out, size_t len)
+{
+    cJSON *root = cJSON_Parse(line);
+    const cJSON *e = cJSON_GetObjectItemCaseSensitive(root, "error");
+    if (cJSON_IsString(e)) {
+        snprintf(out, len, "lichess: %s", e->valuestring);
+    } else if (cJSON_IsObject(e) && e->child) {
+        const cJSON *first = cJSON_IsArray(e->child) ? e->child->child : e->child;
+        snprintf(out, len, "lichess: %s%s%s", e->child->string ? e->child->string : "",
+                 e->child->string ? ": " : "", cJSON_IsString(first) ? first->valuestring : "not accepted");
+    }
+    cJSON_Delete(root);
+}
+
 static bool game_action(const char *game_id, const char *action, char *err, size_t err_len)
 {
     char path[128], reply[512];
@@ -225,4 +263,14 @@ bool lichess_abort(const char *game_id, char *err, size_t err_len)
 bool lichess_draw(const char *game_id, bool yes, char *err, size_t err_len)
 {
     return game_action(game_id, yes ? "draw/yes" : "draw/no", err, err_len);
+}
+
+bool lichess_takeback(const char *game_id, bool yes, char *err, size_t err_len)
+{
+    return game_action(game_id, yes ? "takeback/yes" : "takeback/no", err, err_len);
+}
+
+bool lichess_claim_victory(const char *game_id, char *err, size_t err_len)
+{
+    return game_action(game_id, "claim-victory", err, err_len);
 }

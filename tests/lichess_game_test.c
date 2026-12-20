@@ -57,6 +57,10 @@ static void test_parse(void)
     CHECK(lichess_game_apply_line(&g, GAME_STATE("e2e4 e7e5 g1f3", "started", ",\"bdraw\":true"))
           == LICHESS_LINE_GAME_STATE);
     CHECK(lichess_game_ply_count(&g) == 3 && g.bdraw && !g.wdraw && g.wtime_ms == 290000);
+    CHECK(!g.wtakeback && !g.btakeback);
+    CHECK(lichess_game_apply_line(&g, GAME_STATE("e2e4 e7e5 g1f3", "started", ",\"wtakeback\":true"))
+          == LICHESS_LINE_GAME_STATE);
+    CHECK(g.wtakeback && !g.btakeback && !g.bdraw);     /* flags last one state */
     CHECK(strcmp(g.id, "AbCd1234") == 0);               /* gameState keeps the rest */
 
     CHECK(lichess_game_apply_line(&g, GAME_STATE("e2e4 e7e5 g1f3", "resign", ",\"winner\":\"black\""))
@@ -140,21 +144,27 @@ static void test_actions(void)
     char err[128];
     lichess_set_token(TOKEN);
     fake_http_reset();
-    for (int i = 0; i < 5; i++) fake_http_reply(200, "{\"ok\":true}");
+    for (int i = 0; i < 8; i++) fake_http_reply(200, "{\"ok\":true}");
     CHECK(lichess_move("AbCd1234", "e2e4", err, sizeof(err)));
     CHECK(lichess_resign("AbCd1234", err, sizeof(err)));
     CHECK(lichess_abort("AbCd1234", err, sizeof(err)));
     CHECK(lichess_draw("AbCd1234", true, err, sizeof(err)));
     CHECK(lichess_draw("AbCd1234", false, err, sizeof(err)));
+    CHECK(lichess_takeback("AbCd1234", true, err, sizeof(err)));
+    CHECK(lichess_takeback("AbCd1234", false, err, sizeof(err)));
+    CHECK(lichess_claim_victory("AbCd1234", err, sizeof(err)));
     static const char *const urls[] = {
         "https://lichess.org/api/board/game/AbCd1234/move/e2e4",
         "https://lichess.org/api/board/game/AbCd1234/resign",
         "https://lichess.org/api/board/game/AbCd1234/abort",
         "https://lichess.org/api/board/game/AbCd1234/draw/yes",
         "https://lichess.org/api/board/game/AbCd1234/draw/no",
+        "https://lichess.org/api/board/game/AbCd1234/takeback/yes",
+        "https://lichess.org/api/board/game/AbCd1234/takeback/no",
+        "https://lichess.org/api/board/game/AbCd1234/claim-victory",
     };
-    CHECK(fake_http_count() == 5);
-    for (int i = 0; i < 5; i++) {
+    CHECK(fake_http_count() == 8);
+    for (int i = 0; i < 8; i++) {
         CHECK(strcmp(fake_http_request(i)->url, urls[i]) == 0);
         CHECK(strcmp(fake_http_request(i)->method, "POST") == 0);
         CHECK(strcmp(fake_http_request(i)->bearer, TOKEN) == 0);

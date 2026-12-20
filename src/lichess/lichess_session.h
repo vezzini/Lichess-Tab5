@@ -22,6 +22,8 @@ typedef enum {
 typedef enum {
     LICHESS_ACTION_MOVE, LICHESS_ACTION_RESIGN, LICHESS_ACTION_ABORT,
     LICHESS_ACTION_DRAW_YES, LICHESS_ACTION_DRAW_NO,
+    LICHESS_ACTION_TAKEBACK_YES, LICHESS_ACTION_TAKEBACK_NO,
+    LICHESS_ACTION_CLAIM_VICTORY,
 } lichess_action_t;
 
 /** Follow game `game_id` (stops following any other). */

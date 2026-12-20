@@ -42,6 +42,7 @@ typedef struct {
     char status[32];                 /* "started", "mate", "resign", "insufficientMaterialClaim"... */
     char winner[8];                  /* "white", "black" or "" */
     bool wdraw, bdraw;               /* a side is offering a draw */
+    bool wtakeback, btakeback;       /* a side is proposing a takeback */
 
     /* From opponentGone. */
     bool opponent_gone;
@@ -94,6 +95,24 @@ bool lichess_move(const char *game_id, const char *uci, char *err, size_t err_le
 bool lichess_resign(const char *game_id, char *err, size_t err_len);
 bool lichess_abort(const char *game_id, char *err, size_t err_len);
 bool lichess_draw(const char *game_id, bool yes, char *err, size_t err_len);
+
+/** POST /api/board/game/{id}/takeback/{yes|no} (yes: propose a takeback or
+ *  accept one; no: decline the opponent's proposal). */
+bool lichess_takeback(const char *game_id, bool yes, char *err, size_t err_len);
+
+/** POST /api/challenge/{id}/accept, /decline (reason: a lichess key such as
+ *  "generic", "tooFast", "variant"; NULL for none) and /cancel. */
+bool lichess_challenge_accept(const char *challenge_id, char *err, size_t err_len);
+bool lichess_challenge_decline(const char *challenge_id, const char *reason, char *err, size_t err_len);
+bool lichess_challenge_cancel(const char *challenge_id, char *err, size_t err_len);
+
+/** lichess's error in a reply line, as "lichess: ..." ({"error": "..."}, or
+ *  {"error": {"field": ["..."]}} for a form). Leaves *out alone if none. */
+void lichess_error_text(const char *line, char *out, size_t len);
+
+/** POST /api/board/game/{id}/claim-victory: once the opponent has been gone
+ *  for long enough (opponentGone with claimWinInSeconds 0). */
+bool lichess_claim_victory(const char *game_id, char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

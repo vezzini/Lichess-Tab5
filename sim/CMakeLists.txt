@@ -69,7 +69,8 @@ target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
 # the app links the libcurl one, the tests a fake (tests/fake_http.c).
 add_library(lichess STATIC ${SHARED}/lichess/lichess.c ${SHARED}/lichess/lichess_game.c
                            ${SHARED}/lichess/lichess_session.c ${SHARED}/lichess/lichess_events.c
-                           ${SHARED}/lichess/lichess_seek.c)
+                           ${SHARED}/lichess/lichess_seek.c
+                           ${SHARED}/lichess/lichess_challenge.c)
 target_include_directories(lichess PUBLIC ${SHARED})
 target_compile_options(lichess PRIVATE -Wall -Wextra)
 target_link_libraries(lichess PUBLIC cjson chess_core pthread)

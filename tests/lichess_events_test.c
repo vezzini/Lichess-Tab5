@@ -2,6 +2,7 @@
 // shaped like lichess's API spec), and the background stream against the
 // scripted HTTP layer (tests/fake_http.c). The token is made up.
 #include "fake_http.h"
+#include "lichess/lichess_challenge.h"
 #include "lichess/lichess_events.h"
 #include "lichess/lichess_seek.h"
 #include <stdio.h>
@@ -247,11 +248,147 @@ static void test_seek(void)
     fake_http_live_close(200);
 }
 
+static bool wait_challenge(lichess_challenge_state_t want, lichess_challenge_status_t *st)
+{
+    for (int i = 0; i < 200; i++) {
+        lichess_challenge_status(st);
+        if (st->state == want) return true;
+        usleep(10 * 1000);
+    }
+    return false;
+}
+
+static bool wait_request(const char *url_part)
+{
+    for (int i = 0; i < 200; i++) {
+        if (fake_http_find(url_part)) return true;
+        usleep(10 * 1000);
+    }
+    return false;
+}
+
+#define CHALLENGE_JSON \
+    "{\"id\":\"Chal0001\",\"url\":\"https://lichess.org/Chal0001\",\"status\":\"created\"," \
+    "\"challenger\":{\"id\":\"tab5tester\",\"name\":\"Tab5Tester\"},\"destUser\":{\"id\":\"friend1\"," \
+    "\"name\":\"Friend1\"},\"variant\":{\"key\":\"standard\"},\"rated\":false,\"speed\":\"blitz\"," \
+    "\"timeControl\":{\"type\":\"clock\",\"limit\":300,\"increment\":3},\"color\":\"random\",\"direction\":\"out\"}"
+
+static void test_challenge(void)
+{
+    CHECK(lichess_challenge_clock_ok(300, 3) && lichess_challenge_clock_ok(180, 0) && lichess_challenge_clock_ok(600, 0));
+    CHECK(!lichess_challenge_clock_ok(120, 1) && !lichess_challenge_clock_ok(60, 0));   /* bullet */
+    CHECK(lichess_username_ok("Friend1") && lichess_username_ok("a_b-c") && lichess_username_ok("ab"));
+    CHECK(!lichess_username_ok("a") && !lichess_username_ok("") && !lichess_username_ok("two words"));
+    CHECK(!lichess_username_ok("x/../y") && !lichess_username_ok("abcdefghijabcdefghijabcdefghijk"));
+    CHECK(!lichess_challenge_start("bad name", 300, 3, false, LICHESS_COLOR_RANDOM));
+
+    /* Sent, then accepted. */
+    lichess_challenge_status_t st;
+    lichess_set_token(TOKEN);
+    fake_http_reset();
+    fake_http_live_open("/api/challenge/Friend1");
+    CHECK(lichess_challenge_start("Friend1", 300, 3, false, LICHESS_COLOR_RANDOM));
+    lichess_challenge_status(&st);
+    CHECK(st.state == LICHESS_CHALLENGE_SENDING && st.id[0] == '\0');
+    fake_http_live_push(CHALLENGE_JSON);
+    CHECK(wait_challenge(LICHESS_CHALLENGE_WAITING, &st) && strcmp(st.id, "Chal0001") == 0);
+    const fake_http_request_t *r = fake_http_find("/api/challenge/Friend1");
+    CHECK(r && strcmp(r->method, "POST") == 0 && strcmp(r->url, "https://lichess.org/api/challenge/Friend1") == 0);
+    CHECK(r && strcmp(r->body, "rated=false&clock.limit=300&clock.increment=3&color=random&keepAliveStream=true") == 0);
+    fake_http_live_push("");
+    fake_http_live_push("{\"done\":\"accepted\"}");
+    fake_http_live_close(200);
+    CHECK(wait_challenge(LICHESS_CHALLENGE_ACCEPTED, &st) && strcmp(st.id, "Chal0001") == 0);
+    usleep(50 * 1000);
+    CHECK(fake_http_count() == 1);                      /* nothing cancelled */
+
+    /* Declined. */
+    fake_http_reset();
+    fake_http_live_open("/api/challenge/Friend1");
+    CHECK(lichess_challenge_start("Friend1", 600, 0, true, LICHESS_COLOR_BLACK));
+    fake_http_live_push(CHALLENGE_JSON);
+    fake_http_live_push("{\"done\":\"declined\"}");
+    fake_http_live_close(200);
+    CHECK(wait_challenge(LICHESS_CHALLENGE_DECLINED, &st));
+    CHECK(strstr(fake_http_find("/api/challenge/")->body, "rated=true&clock.limit=600&clock.increment=0&color=black") != NULL);
+
+    /* Withdrawn while waiting: cancelled on lichess. */
+    fake_http_reset();
+    fake_http_live_open("/api/challenge/Friend1");
+    fake_http_reply_for("/cancel", 200, "{\"ok\":true}");
+    CHECK(lichess_challenge_start("Friend1", 300, 3, false, LICHESS_COLOR_WHITE));
+    fake_http_live_push(CHALLENGE_JSON);
+    CHECK(wait_challenge(LICHESS_CHALLENGE_WAITING, &st));
+    lichess_challenge_stop(true);
+    lichess_challenge_status(&st);
+    CHECK(st.state == LICHESS_CHALLENGE_OFF);
+    fake_http_live_push("");                            /* the next keep-alive closes the stream */
+    CHECK(wait_request("/api/challenge/Chal0001/cancel"));
+    fake_http_live_close(200);
+
+    /* Stopped because its game started: not cancelled (that would abort the game). */
+    fake_http_reset();
+    fake_http_live_open("/api/challenge/Friend1");
+    CHECK(lichess_challenge_start("Friend1", 300, 3, false, LICHESS_COLOR_WHITE));
+    fake_http_live_push(CHALLENGE_JSON);
+    CHECK(wait_challenge(LICHESS_CHALLENGE_WAITING, &st));
+    lichess_challenge_stop(false);
+    fake_http_live_push("");
+    usleep(100 * 1000);
+    fake_http_live_close(200);
+    usleep(50 * 1000);
+    CHECK(fake_http_count() == 1);
+
+    /* Refused: no such player. */
+    fake_http_reset();
+    fake_http_reply_for("/api/challenge/Nobody99", 404, "{\"error\":\"No such user\"}");
+    CHECK(lichess_challenge_start("Nobody99", 300, 3, false, LICHESS_COLOR_RANDOM));
+    CHECK(wait_challenge(LICHESS_CHALLENGE_FAILED, &st));
+    CHECK(strcmp(st.err, "lichess: No such user") == 0);
+
+    /* The connection drops: the challenge is withdrawn. */
+    fake_http_reset();
+    fake_http_live_open("/api/challenge/Friend1");
+    fake_http_reply_for("/cancel", 200, "{\"ok\":true}");
+    CHECK(lichess_challenge_start("Friend1", 300, 3, false, LICHESS_COLOR_RANDOM));
+    fake_http_live_push(CHALLENGE_JSON);
+    CHECK(wait_challenge(LICHESS_CHALLENGE_WAITING, &st));
+    fake_http_live_close(-1);
+    CHECK(wait_challenge(LICHESS_CHALLENGE_FAILED, &st));
+    CHECK(strcmp(st.err, "The connection to lichess dropped: challenge withdrawn.") == 0);
+    CHECK(fake_http_find("/api/challenge/Chal0001/cancel") != NULL);
+
+    /* Answers to challenges sent to us. */
+    char err[128];
+    fake_http_reset();
+    fake_http_reply_for("/accept", 200, "{\"ok\":true}");
+    fake_http_reply_for("/decline", 200, "{\"ok\":true}");
+    CHECK(lichess_challenge_answer("InCh0001", true, NULL));
+    CHECK(wait_request("/api/challenge/InCh0001/accept"));
+    CHECK(lichess_challenge_answer("InCh0002", false, "tooFast"));
+    CHECK(wait_request("/api/challenge/InCh0002/decline"));
+    CHECK(strcmp(fake_http_find("/decline")->body, "reason=tooFast") == 0);
+    usleep(50 * 1000);
+    lichess_challenge_answer_error(err, sizeof(err));
+    CHECK(err[0] == '\0');
+    fake_http_reset();
+    fake_http_reply_for("/accept", 404, "{\"error\":\"Challenge not found\"}");
+    CHECK(lichess_challenge_answer("Gone0001", true, NULL));
+    for (int i = 0; i < 200 && !err[0]; i++) {
+        usleep(10 * 1000);
+        lichess_challenge_answer_error(err, sizeof(err));
+    }
+    CHECK(strcmp(err, "lichess: Challenge not found") == 0);
+    lichess_challenge_answer_error(err, sizeof(err));
+    CHECK(err[0] == '\0');                              /* reported once */
+}
+
 int main(void)
 {
     test_parse();
     test_stream();
     test_seek();
+    test_challenge();
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);
         return 1;

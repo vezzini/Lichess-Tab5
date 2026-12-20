@@ -12,11 +12,15 @@ typedef struct {
     lv_obj_t *status;        /* game status label */
     lv_obj_t *moves;         /* move list: one row per full move */
     lv_obj_t *new_game;
-    lv_obj_t *undo;
+    lv_obj_t *undo;          /* lichess games: asks the opponent for a takeback */
     lv_obj_t *flip;
     lv_obj_t *retry;         /* shown after an engine error */
     lv_obj_t *resign;        /* lichess games: Resign (Abort before both sides moved) */
-    lv_obj_t *draw;          /* lichess games: Draw (offer) / Accept (an offer) */
+    lv_obj_t *draw;          /* lichess games: offer a draw */
+    lv_obj_t *offer;         /* lichess games: the opponent's offer, or that they left */
+    lv_obj_t *offer_text;
+    lv_obj_t *offer_yes;     /* Accept, or Claim win */
+    lv_obj_t *offer_no;      /* Decline */
     lv_obj_t *clocks;        /* lichess games: the two clocks */
     lv_obj_t *clock_name[2]; /* white, black */
     lv_obj_t *clock_time[2];
@@ -30,6 +34,21 @@ typedef struct {
     lv_obj_t *level[ENGINE_LEVEL_MAX];
     lv_obj_t *clock[4];      /* lichess clocks: 5+3, 10+0, 15+10, 30+0 */
     lv_obj_t *rated[2];      /* online: Casual, Rated */
+    lv_obj_t *player;        /* online: "Anyone", or the player to challenge */
+
+    /* Typing the player's name (else all NULL). */
+    lv_obj_t *name_box;
+    lv_obj_t *name_ta;
+    lv_obj_t *name_ok;
+    lv_obj_t *name_anyone;
+    lv_obj_t *name_hint;
+
+    /* A challenge to us while it is shown (else all NULL). */
+    lv_obj_t *challenge;
+    lv_obj_t *challenge_text;
+    lv_obj_t *challenge_accept;
+    lv_obj_t *challenge_decline;
+    lv_obj_t *challenge_later;
     lv_obj_t *start;
     lv_obj_t *cancel;
 
