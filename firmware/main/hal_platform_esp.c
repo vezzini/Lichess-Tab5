@@ -19,13 +19,24 @@ static const char *TAG = "hal_wifi";
 
 #define BIT_CONNECTED BIT0
 #define BIT_FAILED    BIT1
-#define MAX_RETRIES   5
+#define MAX_RETRIES   5           /* quick retries; then slower ones, for ever */
+#define RETRY_MIN_MS  5000
+#define RETRY_MAX_MS  60000
 
 static EventGroupHandle_t s_events;
 static int s_retries;
 static bool s_started;   /* netif + driver initialised */
 static bool s_running;   /* esp_wifi_start() done */
 static char s_ip[16];    /* "192.168.1.23" while connected */
+static esp_timer_handle_t s_retry_timer;   /* the slow retries after a drop */
+static int s_retry_ms;
+
+static void retry_now(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "trying to join again");
+    esp_wifi_connect();
+}
 
 const char *hal_platform_name(void) { return "Tab5 (ESP32-P4)"; }
 
@@ -42,14 +53,21 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             ESP_LOGW(TAG, "disconnected (reason %d), retry %d", d->reason, s_retries);
             esp_wifi_connect();
         } else {
-            ESP_LOGE(TAG, "giving up after %d retries (reason %d)", MAX_RETRIES, d->reason);
+            /* hal_wifi_connect gives up; the Tab5 keeps trying, more and more slowly. */
             xEventGroupSetBits(s_events, BIT_FAILED);
+            s_retry_ms = s_retry_ms ? s_retry_ms * 2 : RETRY_MIN_MS;
+            if (s_retry_ms > RETRY_MAX_MS) s_retry_ms = RETRY_MAX_MS;
+            ESP_LOGW(TAG, "not connected (reason %d): next try in %d s", d->reason, s_retry_ms / 1000);
+            esp_timer_stop(s_retry_timer);
+            esp_timer_start_once(s_retry_timer, (uint64_t)s_retry_ms * 1000);
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *ip = data;
         ESP_LOGI(TAG, "got IP " IPSTR, IP2STR(&ip->ip_info.ip));
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&ip->ip_info.ip));
         s_retries = 0;
+        s_retry_ms = 0;
+        esp_timer_stop(s_retry_timer);
         xEventGroupSetBits(s_events, BIT_CONNECTED);
     }
 }
@@ -72,6 +90,8 @@ static bool wifi_start_once(void)
     }
 
     s_events = xEventGroupCreate();
+    const esp_timer_create_args_t retry = { .callback = retry_now, .name = "wifi_retry" };
+    ESP_ERROR_CHECK(esp_timer_create(&retry, &s_retry_timer));
     ESP_ERROR_CHECK(esp_netif_init());
     err = esp_event_loop_create_default();
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) ESP_ERROR_CHECK(err);
@@ -101,6 +121,8 @@ bool hal_wifi_connect(const char *ssid, const char *password, int timeout_ms)
     wc.sta.pmf_cfg.capable = true;
 
     s_retries = 0;
+    s_retry_ms = 0;
+    esp_timer_stop(s_retry_timer);
     xEventGroupClearBits(s_events, BIT_CONNECTED | BIT_FAILED);
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_LOGI(TAG, "joining \"%s\"", ssid);

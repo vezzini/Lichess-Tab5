@@ -103,11 +103,21 @@ Tests: `tests/app_ui_test.c` plays a game against a scripted lichess stream.
   keyboard, remembered) challenges that player. A challenge to us shows a
   box (Later / Decline / Accept) when no game is being played on lichess;
   variants, correspondence and bullet can only be declined.
+- Resuming (step 5): when the event stream opens, lichess sends a gameStart
+  for every game in progress. One the Tab5 is not following (after a
+  restart, say) is offered in a "Game in progress" box (Resume / Later),
+  once nothing else is going on. Correspondence and variant games are not
+  offered. "Later" (here and for challenges) is remembered while the Tab5
+  runs.
+- Wi-Fi (step 5, `firmware/main`): after a drop, or if joining failed at
+  boot, the Tab5 keeps rejoining (5 quick tries, then every 5 s, 10 s, ...
+  up to a minute). The status line says "Wi-Fi lost: reconnecting..."; when
+  Wi-Fi is back, lichess.org is checked again and the sign-in done if it
+  never was. The event and game streams reconnect on their own.
 
 Tests: `tests/lichess_events_test.c`, and an online game in
 `tests/app_ui_test.c`.
 
-Next: Wi-Fi reconnect and
-resuming a game after a restart.
+Next: a test of all of M4 on the Tab5.
 
 After that, the event stream, seeks, puzzles, TV and cloud eval (M4–M5).

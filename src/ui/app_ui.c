@@ -84,6 +84,15 @@ static char s_challenge_id[LICHESS_GAME_ID_MAX];  /* our challenge, once lichess
 #define INCOMING_MAX 4
 static lichess_event_t s_incoming[INCOMING_MAX];
 static int s_incoming_n;
+/* Games in progress on lichess that the Tab5 is not following (after a
+ * restart, say): offered one at a time. */
+static lichess_event_t s_resumable[INCOMING_MAX];
+static int s_resumable_n;
+/* Challenges and games put off with "Later": not offered again when the
+ * event stream reopens and lichess sends them again. */
+#define DISMISSED_MAX 8
+static char s_dismissed[DISMISSED_MAX][LICHESS_GAME_ID_MAX];
+static int s_dismissed_next;
 static char s_accepted_id[LICHESS_GAME_ID_MAX];   /* a challenge we accepted: its game is coming */
 static char s_accepted_name[LICHESS_USERNAME_MAX];
 static uint32_t s_accepted_at;
@@ -116,6 +125,8 @@ static void update_panel(void);
 static void update_offer(void);
 static void close_challenge_box(void);
 static void maybe_show_challenge(void);
+static void close_resume_box(void);
+static void maybe_show_resume(void);
 
 /* ---- move list ---------------------------------------------------------- */
 
@@ -460,12 +471,50 @@ static void remove_incoming(const char *id)
     }
 }
 
-static void add_incoming(const lichess_event_t *ev)
+static bool dismissed(const char *id)
 {
-    for (int i = 0; i < s_incoming_n; i++)
-        if (strcmp(s_incoming[i].id, ev->id) == 0) return;   /* resent when the stream reopens */
-    if (s_incoming_n == INCOMING_MAX) return;
-    s_incoming[s_incoming_n++] = *ev;
+    for (int i = 0; i < DISMISSED_MAX; i++)
+        if (strcmp(s_dismissed[i], id) == 0) return true;
+    return false;
+}
+
+static void dismiss(const char *id)
+{
+    snprintf(s_dismissed[s_dismissed_next], sizeof(s_dismissed[0]), "%s", id);
+    s_dismissed_next = (s_dismissed_next + 1) % DISMISSED_MAX;
+}
+
+/* Add `ev` to a list of up to INCOMING_MAX, once. */
+static void add_event(lichess_event_t *list, int *n, const lichess_event_t *ev)
+{
+    if (dismissed(ev->id)) return;
+    for (int i = 0; i < *n; i++)
+        if (strcmp(list[i].id, ev->id) == 0) return;          /* resent when the stream reopens */
+    if (*n == INCOMING_MAX) return;
+    list[(*n)++] = *ev;
+}
+
+static void add_incoming(const lichess_event_t *ev) { add_event(s_incoming, &s_incoming_n, ev); }
+
+static void remove_resumable(const char *id)
+{
+    for (int i = 0; i < s_resumable_n; i++) {
+        if (strcmp(s_resumable[i].id, id) != 0) continue;
+        memmove(&s_resumable[i], &s_resumable[i + 1], (size_t)(s_resumable_n - i - 1) * sizeof(s_resumable[0]));
+        s_resumable_n--;
+        if (i == 0 && s_ui.resume) close_resume_box();
+        return;
+    }
+}
+
+/* Busy with a lichess game: playing, starting or waiting for one. */
+static bool lichess_busy(void)
+{
+    if (!on_lichess()) return false;
+    if (s_seeking || s_accepted_id[0]) return true;
+    if (s_lg.full) return !lichess_game_over(&s_lg) && s_lst.state != LICHESS_SESSION_FAILED;
+    return s_lst.state == LICHESS_SESSION_CHALLENGING || s_lst.state == LICHESS_SESSION_CONNECTING ||
+           s_lst.state == LICHESS_SESSION_LIVE || s_lst.state == LICHESS_SESSION_RECONNECTING;
 }
 
 static void on_event(const lichess_event_t *ev)
@@ -488,9 +537,16 @@ static void on_event(const lichess_event_t *ev)
         } else if (s_accepted_id[0] && strcmp(ev->id, s_accepted_id) == 0 && s_mode == MODE_ONLINE && !s_lseen) {
             s_accepted_id[0] = '\0';
             follow_game(ev->id);
+        } else if (strcmp(ev->id, s_lst.game_id) != 0 && strcmp(ev->id, s_lg.id) != 0 &&
+                   strcmp(ev->speed, "correspondence") != 0 &&
+                   (!ev->variant[0] || strcmp(ev->variant, "standard") == 0)) {
+            add_event(s_resumable, &s_resumable_n, ev);   /* a game we are not following */
         }
         break;
     }
+    case LICHESS_EVENT_GAME_FINISH:
+        remove_resumable(ev->id);
+        break;
     case LICHESS_EVENT_CHALLENGE:
         if (ev->incoming) add_incoming(ev);
         break;
@@ -546,10 +602,10 @@ static void poll_events(void)
     if (!me) {
         if (s_events_for[0]) lichess_events_stop();
         s_events_for[0] = '\0';
-        s_incoming_n = 0;
+        s_incoming_n = s_resumable_n = 0;
     } else if (strcmp(s_events_for, me->id) != 0 || lichess_events_state(NULL, 0) == LICHESS_EVENTS_OFF) {
         snprintf(s_events_for, sizeof(s_events_for), "%s", me->id);
-        s_incoming_n = 0;
+        s_incoming_n = s_resumable_n = 0;
         lichess_events_start();
     }
     lichess_event_t ev;
@@ -586,6 +642,7 @@ static void poll_events(void)
         }
     }
     maybe_show_challenge();
+    maybe_show_resume();
 }
 
 static void poll_account(void);
@@ -1163,6 +1220,7 @@ static void challenge_answered(lv_event_t *e)
     lichess_event_t c = s_incoming[0];
     close_challenge_box();
     remove_incoming(c.id);                      /* "Later": it stays on lichess */
+    if (a == ANSWER_LATER) dismiss(c.id);
     if (a == ANSWER_DECLINE) {
         const char *reason;
         challenge_unplayable(&c, &reason);
@@ -1195,7 +1253,8 @@ static void challenge_answered(lv_event_t *e)
 /* Show the oldest challenge to us, when nothing else is on screen. */
 static void maybe_show_challenge(void)
 {
-    if (!s_incoming_n || s_ui.challenge || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.name_box) return;
+    if (!s_incoming_n || s_ui.challenge || s_ui.resume || s_ui.dialog || s_ui.account || s_ui.confirm ||
+        s_ui.name_box) return;
     if (lichess_live() || s_accepted_id[0]) return;     /* after this game */
     const lichess_event_t *c = &s_incoming[0];
     lv_obj_t *mb = new_box("Challenge", 760);
@@ -1232,6 +1291,77 @@ static void maybe_show_challenge(void)
     style_dialog_button(s_ui.challenge_accept, 180, challenge_answered, (void *)(uintptr_t)ANSWER_ACCEPT);
     finish_footer(mb, s_ui.challenge_accept);
     set_enabled(s_ui.challenge_accept, unplayable == NULL);
+}
+
+/* ---- a lichess game in progress ------------------------------------------ */
+
+static void close_resume_box(void)
+{
+    if (!s_ui.resume) return;
+    lv_msgbox_close_async(s_ui.resume);
+    s_ui.resume = s_ui.resume_text = s_ui.resume_yes = s_ui.resume_no = NULL;
+}
+
+static void resume_answered(lv_event_t *e)
+{
+    bool yes = (bool)(uintptr_t)lv_event_get_user_data(e);
+    if (!s_resumable_n) return;
+    lichess_event_t g = s_resumable[0];
+    close_resume_box();
+    remove_resumable(g.id);
+    if (!yes) {
+        dismiss(g.id);                          /* "Later": it goes on on lichess */
+        return;
+    }
+    if (on_lichess()) leave_lichess();
+    else save_game();
+    s_file[0] = '\0';
+    stop_engine();
+    s_mode = g.opponent_ai ? MODE_LICHESS : MODE_ONLINE;
+    if (g.opponent_ai) s_level = g.opponent_ai;
+    s_human = g.color == 'b' ? CC_BLACK : CC_WHITE;    /* the first state confirms it */
+    s_challenged[0] = '\0';
+    cc_reset(s_ui.game);
+    memset(&s_lst, 0, sizeof(s_lst));
+    board_view_set_flipped(s_ui.board, s_human == CC_BLACK);
+    follow_game(g.id);
+}
+
+/* Offer the oldest game in progress, when nothing else is on screen. */
+static void maybe_show_resume(void)
+{
+    if (!s_resumable_n || s_ui.resume || s_ui.challenge || s_ui.dialog || s_ui.account || s_ui.confirm ||
+        s_ui.name_box) return;
+    if (lichess_busy()) return;
+    while (s_resumable_n && (strcmp(s_resumable[0].id, s_lst.game_id) == 0 || strcmp(s_resumable[0].id, s_lg.id) == 0))
+        remove_resumable(s_resumable[0].id);           /* the game on the board */
+    if (!s_resumable_n) return;
+    const lichess_event_t *g = &s_resumable[0];
+    lv_obj_t *mb = new_box("Game in progress", 760);
+    s_ui.resume = mb;
+    lv_obj_t *content = lv_msgbox_get_content(mb);
+    lv_obj_set_style_pad_all(content, 16, 0);
+
+    char who[64], text[320];
+    if (g->opponent_ai) snprintf(who, sizeof(who), "lichess AI level %d", g->opponent_ai);
+    else snprintf(who, sizeof(who), "%s", g->opponent[0] ? g->opponent : g->opponent_id);
+    char clock[48] = "";
+    if (g->seconds_left >= 0)
+        snprintf(clock, sizeof(clock), " You have %d:%02d left.", g->seconds_left / 60, g->seconds_left % 60);
+    bool saved = !on_lichess() && cc_status(s_ui.game) == CC_ONGOING && cc_ply_count(s_ui.game) > 0;
+    snprintf(text, sizeof(text), "Your game against %s is still going on lichess%s%s%s",
+             who, g->my_turn ? ", and it is your move." : ".", clock,
+             saved ? "\n\nThe current game will be saved." : "");
+    s_ui.resume_text = lv_label_create(content);
+    lv_label_set_text(s_ui.resume_text, text);
+    lv_label_set_long_mode(s_ui.resume_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_ui.resume_text, lv_pct(100));
+
+    s_ui.resume_no = lv_msgbox_add_footer_button(mb, "Later");
+    s_ui.resume_yes = lv_msgbox_add_footer_button(mb, "Resume");
+    style_dialog_button(s_ui.resume_no, 180, resume_answered, (void *)(uintptr_t)false);
+    style_dialog_button(s_ui.resume_yes, 200, resume_answered, (void *)(uintptr_t)true);
+    finish_footer(mb, s_ui.resume_yes);
 }
 
 /* ---- the player's name (online: challenge them) ------------------------- */

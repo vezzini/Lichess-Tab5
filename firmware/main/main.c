@@ -1,4 +1,8 @@
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include <stdio.h>
+#include <string.h>
 #include "hal/display_input.h"
 #include "hal/platform.h"
 #include "hal/storage.h"
@@ -34,4 +38,37 @@ void app_main(void)
     hal_display_lock(0);
     app_ui_set_status(summary, ok);
     hal_display_unlock();
+
+    /* Watch the connection. The HAL keeps rejoining Wi-Fi after a drop; when
+     * it is back, check lichess.org again (and sign in if that never
+     * happened). An unreachable lichess.org is tried again every minute. */
+    bool was_up = hal_wifi_connected(), reached = ok;
+    int idle_s = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        bool up = hal_wifi_connected();
+        idle_s++;
+        if (up == was_up && (!up || reached || idle_s < 60)) continue;
+        was_up = up;
+        idle_s = 0;
+        if (!up) {
+            ESP_LOGW(TAG, "Wi-Fi lost: reconnecting");
+            snprintf(summary, sizeof(summary), "Wi-Fi lost: reconnecting...");
+            ok = false;
+        } else {
+            ok = reached = net_check_run(NULL, NULL, summary, sizeof(summary));   /* already joined */
+            const lichess_account_t *acc = lichess_account();
+            if (ok && acc) {
+                size_t used = strlen(summary);
+                snprintf(summary + used, sizeof(summary) - used, "\nSigned in as %s", acc->username);
+            } else if (ok) {
+                ok = net_check_sign_in(summary, sizeof(summary));
+            }
+            if (ok) ESP_LOGI(TAG, "net check OK: %s", summary);
+            else    ESP_LOGE(TAG, "net check FAILED: %s", summary);
+        }
+        hal_display_lock(0);
+        app_ui_set_status(summary, ok);
+        hal_display_unlock();
+    }
 }

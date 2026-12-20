@@ -793,6 +793,78 @@ static void test_challenges(void)
     new_game(0, 0, 1);                                  /* back to a friend */
 }
 
+/* Games in progress on lichess (after a restart): offered, resumed or put off. */
+#define RESUME_START(id, ai, extra) \
+    "{\"type\":\"gameStart\",\"game\":{\"gameId\":\"" id "\",\"color\":\"black\",\"source\":\"lobby\"," \
+    "\"speed\":\"rapid\",\"rated\":true,\"isMyTurn\":true,\"secondsLeft\":540,\"variant\":{\"key\":\"standard\"}," \
+    "\"opponent\":" ai "}" extra "}"
+#define RESUME_FULL \
+    "{\"id\":\"Resu0001\",\"speed\":\"rapid\",\"rated\":true,\"type\":\"gameFull\"," \
+    "\"clock\":{\"initial\":600000,\"increment\":0}," \
+    "\"white\":{\"id\":\"someone\",\"name\":\"SomeOne\",\"rating\":1612}," \
+    "\"black\":{\"id\":\"tab5tester\",\"name\":\"Tab5Tester\",\"rating\":1500},\"initialFen\":\"startpos\"," \
+    "\"state\":{\"type\":\"gameState\",\"moves\":\"e2e4\",\"wtime\":590000,\"btime\":540000," \
+    "\"winc\":0,\"binc\":0,\"status\":\"started\"}}"
+#define AI4 "{\"id\":null,\"username\":\"lichess AI level 4\",\"ai\":4}"
+#define SOMEONE "{\"id\":\"someone\",\"username\":\"SomeOne\",\"rating\":1612}"
+
+static bool resume_shown(void) { return ui->resume != NULL; }
+static bool resume_closed(void) { return ui->resume == NULL; }
+
+static void test_resume(void)
+{
+    fake_http_reset();                                  /* the event stream reconnects */
+    fake_http_live_open("/api/stream/event");
+    fake_http_live_open("/game/stream/Resu0001");
+    fake_http_live_push_to("/api/stream/event", "");
+    play("e2e4");                                       /* a friend game on the board */
+
+    fake_http_live_push_to("/api/stream/event", RESUME_START("Resu0001", SOMEONE, ""));
+    CHECK(wait_until(resume_shown));
+    if (!ui->resume) return;
+    CHECK(strcmp(lv_label_get_text(ui->resume_text), "Your game against SomeOne is still going on lichess, "
+                 "and it is your move. You have 9:00 left.\n\nThe current game will be saved.") == 0);
+    run(300);
+    shot("22_resume");
+    tap_obj(ui->resume_yes);
+    CHECK(wait_until(resume_closed));
+    CHECK(wait_request("/game/stream/Resu0001"));
+    fake_http_live_push_to("/game/stream/Resu0001", RESUME_FULL);
+    CHECK(wait_status("Your move (vs SomeOne)"));
+    CHECK(board_view_flipped(ui->board) && cell_is(0, 1, "e4"));
+
+    /* lichess sends it again (the stream reopened): not offered, we follow it. */
+    fake_http_live_push_to("/api/stream/event", RESUME_START("Resu0001", SOMEONE, ""));
+    /* Another game in progress waits until this one is over... */
+    fake_http_live_push_to("/api/stream/event", RESUME_START("Resu0002", AI4, ""));
+    run(500);
+    CHECK(ui->resume == NULL);
+    fake_http_live_push_to("/game/stream/Resu0001", LG_STATE("e2e4", 590000, 540000, "resign", ",\"winner\":\"black\""));
+    fake_http_live_close_to("/game/stream/Resu0001", 200);
+    CHECK(wait_status("White resigned\n0-1"));
+    CHECK(wait_until(resume_shown));
+    if (!ui->resume) return;
+    CHECK(strncmp(lv_label_get_text(ui->resume_text), "Your game against lichess AI level 4 is still going", 51) == 0);
+    run(100);                                           /* laid out before the tap */
+
+    /* ...and "Later" puts it off, also when lichess sends it again. */
+    tap_obj(ui->resume_no);
+    CHECK(wait_until(resume_closed));
+    fake_http_live_push_to("/api/stream/event", RESUME_START("Resu0002", AI4, ""));
+    run(500);
+    CHECK(ui->resume == NULL);
+
+    /* A game that ends before it is shown is not offered. */
+    tap_obj(ui->new_game);                              /* a box is open: offers wait */
+    fake_http_live_push_to("/api/stream/event", RESUME_START("Resu0003", SOMEONE, ""));
+    fake_http_live_push_to("/api/stream/event", "{\"type\":\"gameFinish\",\"game\":{\"gameId\":\"Resu0003\"}}");
+    run(500);
+    tap_obj(ui->cancel);
+    run(500);
+    CHECK(ui->resume == NULL);
+    new_game(0, 0, 1);
+}
+
 /* The lichess account box: a browser sets the token while it is open. */
 static const char *label(lv_obj_t *l) { return lv_label_get_text(l); }
 static bool account_saved(void) { return strncmp(label(ui->account_state), "Saved:", 6) == 0; }
@@ -871,6 +943,7 @@ int main(void)
     test_leave_lichess();
     test_online();
     test_challenges();
+    test_resume();
     test_account_box();
 
     char cmd[600];

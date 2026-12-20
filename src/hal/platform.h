@@ -8,6 +8,9 @@ extern "C" {
 #endif
 
 const char *hal_platform_name(void);
+/** Join `ssid`; false if not joined within `timeout_ms`. Either way the
+ *  device keeps (re)joining in the background after a failure or a drop:
+ *  hal_wifi_connected tells when it is back. */
 bool hal_wifi_connect(const char *ssid, const char *password, int timeout_ms);
 bool hal_wifi_connected(void);
 /** The address others on the network reach this device at ("192.168.1.23";

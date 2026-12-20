@@ -49,6 +49,12 @@ typedef struct {
     lv_obj_t *challenge_accept;
     lv_obj_t *challenge_decline;
     lv_obj_t *challenge_later;
+
+    /* A lichess game in progress that the Tab5 is not following (else NULL). */
+    lv_obj_t *resume;
+    lv_obj_t *resume_text;
+    lv_obj_t *resume_yes;    /* Resume */
+    lv_obj_t *resume_no;     /* Later */
     lv_obj_t *start;
     lv_obj_t *cancel;
 
