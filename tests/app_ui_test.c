@@ -11,6 +11,7 @@
 #include "fake_http.h"
 #include "lichess/lichess_session.h"
 #include "setup/token_setup.h"
+#include "setup/wifi_setup.h"
 #include "lv_test_harness.h"
 #include <string.h>
 #include <time.h>
@@ -865,13 +866,180 @@ static void test_resume(void)
     new_game(0, 0, 1);
 }
 
+/* Puzzles, from the menu. */
+#define PUZZLE \
+    "{\"game\":{\"id\":\"wpKO78RW\",\"perf\":{\"key\":\"blitz\",\"name\":\"Blitz\"},\"rated\":true," \
+    "\"players\":[{\"name\":\"WhiteOne\",\"id\":\"whiteone\",\"color\":\"white\",\"rating\":1950}," \
+    "{\"name\":\"BlackOne\",\"id\":\"blackone\",\"color\":\"black\",\"rating\":1932}]," \
+    "\"pgn\":\"e4 e5\",\"clock\":\"5+0\"}," \
+    "\"puzzle\":{\"id\":\"hXNHy\",\"rating\":1728,\"plays\":57448," \
+    "\"solution\":[\"e2f2\",\"e3f2\",\"c2h7\",\"g8h7\",\"f4f8\"],\"themes\":[\"endgame\"]," \
+    "\"fen\":\"5rk1/6p1/4b2p/1p1p4/p2P1R2/2P1p1P1/P1B1RrK1/8 w - - 1 1\",\"lastMove\":\"f3f2\",\"initialPly\":73}}"
+
+static bool menu_closed(void) { return ui->menu == NULL; }
+static bool resign_enabled(void) { return !disabled(ui->resign); }
+
+static void open_menu(void)
+{
+    tap_obj(ui->menu_button);
+    CHECK(ui->menu != NULL);
+    run(100);                                           /* laid out before a tap */
+}
+
+static void test_puzzle(void)
+{
+    /* The puzzle of the day. */
+    fake_http_reply_for("/api/puzzle/daily", 200, PUZZLE);
+    open_menu();
+    if (!ui->menu) return;
+    run(200);
+    shot("23_menu");
+    tap_obj(ui->menu_daily);
+    CHECK(wait_until(menu_closed));
+    CHECK(wait_status("Puzzle hXNHy (rating 1728)\nFind the best move for white."));
+    CHECK(fake_http_find("/api/puzzle/daily")->bearer[0] == '\0');   /* anonymous */
+    CHECK(!board_view_flipped(ui->board) && cc_ply_count(ui->game) == 0);
+    CHECK(hidden(ui->undo) && hidden(ui->clocks) && strcmp(button_text(ui->resign), "Solution") == 0);
+    CHECK(strcmp(button_text(ui->draw), "Hint") == 0 && !disabled(ui->draw));
+
+    /* A wrong move is taken back. */
+    play("f4f2");
+    CHECK(status_is("Puzzle hXNHy (rating 1728)\nThat is not the move: try again."));
+    CHECK(cc_ply_count(ui->game) == 0);
+    tap_obj(ui->draw);
+    CHECK(status_is("Puzzle hXNHy (rating 1728)\nHint: move the rook on e2."));
+    run(200);
+    shot("24_puzzle");
+
+    /* Right: lichess replies, and so on to the end. */
+    play("e2f2");
+    CHECK(status_is("Puzzle hXNHy (rating 1728)\nBest move! Keep going."));
+    CHECK(disabled(ui->draw));                          /* lichess's turn */
+    tap_point(centre_of("c2"));
+    CHECK(board_view_selected(ui->board) == -1);        /* the board waits for the reply */
+    run(700);
+    CHECK(cc_ply_count(ui->game) == 2 && cell_is(0, 1, "Rexf2") && cell_is(0, 2, "exf2"));
+    play("c2h7");
+    run(700);
+    CHECK(cc_ply_count(ui->game) == 4);
+    play("f4f8");
+    CHECK(status_is("Puzzle hXNHy (rating 1728)\nSolved, with help."));
+    CHECK(strcmp(button_text(ui->resign), "Next") == 0 && !disabled(ui->resign));
+    run(200);
+    shot("25_puzzle_solved");
+
+    /* Next: a random puzzle; Solution plays it out. */
+    fake_http_reply_for("/api/puzzle/next", 200, PUZZLE);
+    tap_obj(ui->resign);
+    CHECK(wait_status("Puzzle hXNHy (rating 1728)\nFind the best move for white."));
+    CHECK(fake_http_find("/api/puzzle/next") != NULL && cc_ply_count(ui->game) == 0);
+    tap_obj(ui->resign);
+    CHECK(wait_status("Puzzle hXNHy (rating 1728)\nSolved, with help."));
+    CHECK(cc_ply_count(ui->game) == 5);
+
+    /* No puzzle: lichess refuses; Next tries again. */
+    fake_http_reply_for("/api/puzzle/next", 429, "{\"error\":\"Too many requests\"}");
+    tap_obj(ui->resign);
+    CHECK(wait_status("lichess: too many requests, wait a minute"));
+    CHECK(wait_until(resign_enabled) && strcmp(button_text(ui->resign), "Next") == 0);
+
+    /* Back to a game: the buttons are a game's again. */
+    new_game(0, 0, 1);
+    CHECK(status_is("White to move") && !hidden(ui->undo) && hidden(ui->resign) && hidden(ui->draw));
+}
+
+/* Wi-Fi from the menu (the simulator's fake networks: SIM_WIFI_FAKE). */
+static bool networks_listed(void) { return ui->wifi_ap[0] != NULL; }
+static bool pass_box_closed(void) { return ui->pass_box == NULL; }
+static bool wifi_closed(void) { return ui->wifi == NULL; }
+static const char *wifi_text(void) { return lv_label_get_text(ui->wifi_state); }
+static bool wifi_says_failed(void) { return strstr(wifi_text(), "Could not join") != NULL; }
+static bool wifi_says_joined(void) { return strstr(wifi_text(), "Joined") != NULL; }
+
+static void type_password(int ap, const char *pass)
+{
+    tap_obj(ui->wifi_ap[ap]);
+    CHECK(ui->pass_box != NULL);
+    if (!ui->pass_box) return;
+    run(50);
+    lv_textarea_set_text(ui->pass_ta, pass);
+    tap_obj(ui->pass_ok);
+    run(50);
+}
+
+static void test_wifi(void)
+{
+    char ssid[33], pass[65];
+    wifi_setup_credentials("OldNet", "oldpass12", ssid, sizeof(ssid), pass, sizeof(pass));
+    CHECK(strcmp(ssid, "OldNet") == 0);                 /* nothing saved yet: the build's */
+
+    /* The menu also opens a new game. */
+    open_menu();
+    if (!ui->menu) return;
+    tap_obj(ui->menu_new);
+    run(50);
+    CHECK(ui->menu == NULL && ui->dialog != NULL);
+    if (ui->dialog) tap_obj(ui->cancel);
+    run(50);
+
+    open_menu();
+    if (!ui->menu) return;
+    tap_obj(ui->menu_wifi);
+    run(50);
+    CHECK(ui->wifi != NULL);
+    if (!ui->wifi) return;
+    CHECK(wait_until(networks_listed));
+    CHECK(strcmp(wifi_text(), "Connected.") == 0);
+    CHECK(strcmp(lv_label_get_text(lv_obj_get_child(ui->wifi_ap[0], 0)), "HomeNet") == 0);
+    CHECK(strcmp(lv_label_get_text(lv_obj_get_child(ui->wifi_ap[1], 1)), "open, good") == 0);
+    CHECK(ui->wifi_ap[2] && strcmp(lv_label_get_text(lv_obj_get_child(ui->wifi_ap[2], 1)), "weak") == 0);
+    run(300);
+    shot("26_wifi");
+
+    /* Too short, then wrong: back on the old network. */
+    type_password(0, "short");
+    CHECK(ui->pass_box != NULL);
+    if (ui->pass_box) CHECK(strcmp(lv_label_get_text(ui->pass_hint), "A Wi-Fi password has 8 to 64 characters.") == 0);
+    CHECK(lv_textarea_get_password_mode(ui->pass_ta));
+    tap_obj(ui->pass_show);
+    CHECK(!lv_textarea_get_password_mode(ui->pass_ta));
+    run(200);
+    shot("27_wifi_password");
+    lv_textarea_set_text(ui->pass_ta, "wrongpass");
+    tap_obj(ui->pass_ok);
+    CHECK(wait_until(pass_box_closed));
+    CHECK(wait_until(wifi_says_failed));
+    CHECK(strcmp(wifi_text(), "Connected to OldNet (localhost).\nCould not join HomeNet (wrong password?). "
+                              "Back on OldNet.") == 0);
+    CHECK(!hal_storage_get_str("wifi_ssid", ssid, sizeof(ssid)) || strcmp(ssid, "HomeNet") != 0);
+
+    /* Right: joined and saved; used at the next boot. */
+    type_password(0, "goodpass1");
+    CHECK(wait_until(wifi_says_joined));
+    CHECK(strcmp(wifi_text(), "Connected to HomeNet (localhost).\nJoined HomeNet. The Tab5 will use it from now on.") == 0);
+    wifi_setup_credentials("OldNet", "oldpass12", ssid, sizeof(ssid), pass, sizeof(pass));
+    CHECK(strcmp(ssid, "HomeNet") == 0 && strcmp(pass, "goodpass1") == 0);
+
+    /* An open network: no password asked. */
+    tap_obj(ui->wifi_ap[1]);
+    run(50);
+    CHECK(ui->pass_box == NULL);
+    CHECK(wait_until(wifi_says_joined));
+    CHECK(strstr(wifi_text(), "Joined CafeOpen.") != NULL);
+
+    tap_obj(ui->wifi_close);
+    CHECK(wait_until(wifi_closed));
+}
+
 /* The lichess account box: a browser sets the token while it is open. */
 static const char *label(lv_obj_t *l) { return lv_label_get_text(l); }
 static bool account_saved(void) { return strncmp(label(ui->account_state), "Saved:", 6) == 0; }
 
 static void test_account_box(void)
 {
-    tap_obj(ui->net_status);
+    open_menu();
+    if (ui->menu) tap_obj(ui->menu_account);
+    run(50);
     CHECK(ui->account != NULL);
     if (!ui->account) return;
     CHECK(strcmp(label(ui->account_who), "Signed in to lichess as Tab5Tester.") == 0);
@@ -922,6 +1090,7 @@ int main(void)
     CHECK(mkdtemp(dir) != NULL);
     setenv("TAB5_DATA_DIR", dir, 1);
     setenv("SIM_WEB_PORT", "18472", 1);                 /* the account box's page */
+    setenv("SIM_WIFI_FAKE", "1", 1);                    /* networks to pick from */
     CHECK(hal_storage_init());
 
     engine_job_seed(1);
@@ -944,6 +1113,8 @@ int main(void)
     test_online();
     test_challenges();
     test_resume();
+    test_puzzle();
+    test_wifi();
     test_account_box();
 
     char cmd[600];

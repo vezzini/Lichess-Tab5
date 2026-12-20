@@ -9,8 +9,16 @@
 #include "net/net_check.h"
 #include "lichess/lichess.h"
 #include "setup/token_setup.h"
+#include "setup/wifi_setup.h"
 #include "app_ui.h"
 #include "sdkconfig.h"
+
+static bool joining(void)
+{
+    static wifi_setup_status_t st;          /* big: keep it off the stack */
+    wifi_setup_status(&st);
+    return st.state == WIFI_SETUP_JOINING;
+}
 
 static const char *TAG = "main";
 
@@ -29,8 +37,11 @@ void app_main(void)
 
     /* Join Wi-Fi through the C6, check lichess.org, then sign in with the token. */
     char summary[256];
-    bool ok = net_check_run(CONFIG_TAB5_WIFI_SSID, CONFIG_TAB5_WIFI_PASSWORD,
-                            summary, sizeof(summary));
+    /* The network chosen on the screen if there is one, else the build-time one. */
+    char ssid[33], pass[65];
+    wifi_setup_credentials(CONFIG_TAB5_WIFI_SSID, CONFIG_TAB5_WIFI_PASSWORD, ssid, sizeof(ssid), pass, sizeof(pass));
+    bool ok = net_check_run(ssid, pass, summary, sizeof(summary));
+    memset(pass, 0, sizeof(pass));
     if (ok) ok = net_check_sign_in(summary, sizeof(summary));
     if (ok) ESP_LOGI(TAG, "net check OK: %s", summary);
     else    ESP_LOGE(TAG, "net check FAILED: %s", summary);
@@ -48,6 +59,15 @@ void app_main(void)
         vTaskDelay(pdMS_TO_TICKS(1000));
         bool up = hal_wifi_connected();
         idle_s++;
+        if (!up && joining()) {
+            /* Leaving on purpose for a join from the Wi-Fi screen, which
+             * reports it itself. Check lichess.org at once when a network
+             * is back; say "Wi-Fi lost" only if none is after the join. */
+            was_up = true;
+            reached = false;
+            idle_s = 60;
+            continue;
+        }
         if (up == was_up && (!up || reached || idle_s < 60)) continue;
         was_up = up;
         idle_s = 0;

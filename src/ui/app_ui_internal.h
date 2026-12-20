@@ -9,6 +9,8 @@
 typedef struct {
     cc_game_t *game;
     board_view_t *board;
+    lv_obj_t *title;         /* "Lichess-Tab5" */
+    lv_obj_t *menu_button;   /* top right: the menu */
     lv_obj_t *status;        /* game status label */
     lv_obj_t *moves;         /* move list: one row per full move */
     lv_obj_t *new_game;
@@ -58,7 +60,31 @@ typedef struct {
     lv_obj_t *start;
     lv_obj_t *cancel;
 
-    lv_obj_t *net_status;    /* bottom line; tap it for the lichess account box */
+    lv_obj_t *net_status;    /* bottom line: Wi-Fi, lichess.org, the account */
+
+    /* The menu while it is open (else NULL). */
+    lv_obj_t *menu;
+    lv_obj_t *menu_new;
+    lv_obj_t *menu_daily;
+    lv_obj_t *menu_puzzle;
+    lv_obj_t *menu_wifi;
+    lv_obj_t *menu_account;
+    lv_obj_t *menu_close;
+
+    /* The Wi-Fi box while it is open (else NULL). */
+    lv_obj_t *wifi;
+    lv_obj_t *wifi_state;    /* connected to ..., joining ..., ... */
+    lv_obj_t *wifi_list;
+    lv_obj_t *wifi_ap[16];   /* the networks found, strongest first */
+    lv_obj_t *wifi_scan;
+    lv_obj_t *wifi_close;
+
+    /* Typing a Wi-Fi password (else NULL). */
+    lv_obj_t *pass_box;
+    lv_obj_t *pass_ta;
+    lv_obj_t *pass_ok;
+    lv_obj_t *pass_show;
+    lv_obj_t *pass_hint;
 
     /* The lichess account box while it is open (else NULL). */
     lv_obj_t *account;

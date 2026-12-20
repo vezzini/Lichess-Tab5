@@ -13,12 +13,15 @@
 #include "freertos/event_groups.h"
 #include "nvs_flash.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "hal_wifi";
 
 #define BIT_CONNECTED BIT0
 #define BIT_FAILED    BIT1
+#define BIT_LEFT      BIT2        /* disconnected (hal_wifi_connect waits for it to switch) */
+#define JOIN_AUTH_FAILS 1         /* a join refused this often: wrong password, give up */
 #define MAX_RETRIES   5           /* quick retries; then slower ones, for ever */
 #define RETRY_MIN_MS  5000
 #define RETRY_MAX_MS  60000
@@ -28,8 +31,19 @@ static int s_retries;
 static bool s_started;   /* netif + driver initialised */
 static bool s_running;   /* esp_wifi_start() done */
 static char s_ip[16];    /* "192.168.1.23" while connected */
+static char s_ssid[33];  /* the network asked for last */
 static esp_timer_handle_t s_retry_timer;   /* the slow retries after a drop */
 static int s_retry_ms;
+static volatile bool s_switching;          /* leaving a network on purpose: no reconnect */
+static bool s_joining;                     /* hal_wifi_connect waiting for its network */
+static int s_auth_fails;
+
+/* The reasons a network gives for refusing the password. */
+static bool auth_refused(int reason)
+{
+    return reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT ||
+           reason == WIFI_REASON_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_802_1X_AUTH_FAILED;
+}
 
 static void retry_now(void *arg)
 {
@@ -48,7 +62,17 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
         xEventGroupClearBits(s_events, BIT_CONNECTED);
+        xEventGroupSetBits(s_events, BIT_LEFT);
         s_ip[0] = '\0';
+        if (s_switching) {
+            ESP_LOGI(TAG, "left the network (reason %d) to join another", d->reason);
+            return;
+        }
+        if (s_joining && auth_refused(d->reason) && ++s_auth_fails >= JOIN_AUTH_FAILS) {
+            ESP_LOGW(TAG, "the network refused the password (reason %d)", d->reason);
+            s_joining = false;
+            s_retries = MAX_RETRIES;                /* hal_wifi_connect gives up now */
+        }
         if (s_retries++ < MAX_RETRIES) {
             ESP_LOGW(TAG, "disconnected (reason %d), retry %d", d->reason, s_retries);
             esp_wifi_connect();
@@ -65,6 +89,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         const ip_event_got_ip_t *ip = data;
         ESP_LOGI(TAG, "got IP " IPSTR, IP2STR(&ip->ip_info.ip));
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&ip->ip_info.ip));
+        s_joining = false;
         s_retries = 0;
         s_retry_ms = 0;
         esp_timer_stop(s_retry_timer);
@@ -112,6 +137,7 @@ static bool wifi_start_once(void)
 
 bool hal_wifi_connect(const char *ssid, const char *password, int timeout_ms)
 {
+    snprintf(s_ssid, sizeof(s_ssid), "%s", ssid);
     if (!wifi_start_once()) return false;
 
     wifi_config_t wc = { 0 };
@@ -120,9 +146,21 @@ bool hal_wifi_connect(const char *ssid, const char *password, int timeout_ms)
     wc.sta.threshold.authmode = password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
     wc.sta.pmf_cfg.capable = true;
 
+    esp_timer_stop(s_retry_timer);
+    if (s_running) {
+        /* The driver ignores a connect while it is on a network: leave it
+         * first (without the usual reconnect), then join the new one. */
+        s_switching = true;
+        xEventGroupClearBits(s_events, BIT_LEFT);
+        if (esp_wifi_disconnect() == ESP_OK)
+            xEventGroupWaitBits(s_events, BIT_LEFT, pdFALSE, pdFALSE, pdMS_TO_TICKS(3000));
+        s_switching = false;
+        esp_timer_stop(s_retry_timer);
+    }
     s_retries = 0;
     s_retry_ms = 0;
-    esp_timer_stop(s_retry_timer);
+    s_auth_fails = 0;
+    s_joining = true;
     xEventGroupClearBits(s_events, BIT_CONNECTED | BIT_FAILED);
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_LOGI(TAG, "joining \"%s\"", ssid);
@@ -141,6 +179,57 @@ bool hal_wifi_connect(const char *ssid, const char *password, int timeout_ms)
 bool hal_wifi_connected(void)
 {
     return s_events && (xEventGroupGetBits(s_events) & BIT_CONNECTED);
+}
+
+bool hal_wifi_ssid(char *out, size_t len)
+{
+    if (!s_ssid[0]) return false;
+    snprintf(out, len, "%s", s_ssid);
+    return true;
+}
+
+static int by_signal(const void *a, const void *b)
+{
+    return ((const hal_wifi_ap_t *)b)->rssi - ((const hal_wifi_ap_t *)a)->rssi;
+}
+
+int hal_wifi_scan(hal_wifi_ap_t *out, int max)
+{
+    if (!wifi_start_once()) return -1;
+    if (!s_running) {
+        ESP_ERROR_CHECK(esp_wifi_start());
+        s_running = true;
+    }
+    wifi_scan_config_t cfg = { 0 };
+    esp_err_t err = esp_wifi_scan_start(&cfg, true);      /* blocks for the scan */
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "scan: %s", esp_err_to_name(err));
+        return -1;
+    }
+    uint16_t n = 32;
+    wifi_ap_record_t *recs = calloc(n, sizeof(*recs));
+    if (!recs) return -1;
+    if (esp_wifi_scan_get_ap_records(&n, recs) != ESP_OK) n = 0;
+    int count = 0;
+    for (int i = 0; i < n; i++) {
+        const char *name = (const char *)recs[i].ssid;
+        if (!name[0]) continue;                             /* hidden */
+        int k = 0;
+        while (k < count && strcmp(out[k].ssid, name) != 0) k++;
+        if (k < count) {                                    /* one entry per name: the strongest */
+            if (recs[i].rssi > out[k].rssi) out[k].rssi = recs[i].rssi;
+            continue;
+        }
+        if (count == max) continue;
+        snprintf(out[count].ssid, sizeof(out[count].ssid), "%s", name);
+        out[count].rssi = recs[i].rssi;
+        out[count].secure = recs[i].authmode != WIFI_AUTH_OPEN;
+        count++;
+    }
+    free(recs);
+    qsort(out, (size_t)count, sizeof(out[0]), by_signal);
+    ESP_LOGI(TAG, "scan: %d networks", count);
+    return count;
 }
 
 bool hal_wifi_address(char *out, size_t len)

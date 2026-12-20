@@ -9,8 +9,8 @@ and fetched by `sim/CMakeLists.txt` for the simulator.
 - `lichess_set_token`: the personal API token. It needs the scopes
   `board:play` and `challenge:write`; you can create one at
   https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:write&description=Lichess-Tab5
-  - From a browser (M3 step 6, `src/setup/token_setup.c`): tap the network
-    line at the bottom right of the screen. The "lichess account" box shows
+  - From a browser (M3 step 6, `src/setup/token_setup.c`): open the menu
+    (top right) → "lichess account". The box shows
     an address (http://<the Tab5's IP>/; http://localhost:8080/ in the
     simulator), a 6-digit code and a QR code. Scan the QR code with a phone
     (it opens the page with the code filled in), or open the address on a
@@ -118,6 +118,31 @@ Tests: `tests/app_ui_test.c` plays a game against a scripted lichess stream.
 Tests: `tests/lichess_events_test.c`, and an online game in
 `tests/app_ui_test.c`.
 
-Next: a test of all of M4 on the Tab5.
+M4 was tested on the Tab5 (seeks, a challenge to a bot, resuming after a
+restart); offers from a person, incoming challenges and a Wi-Fi drop only in
+the simulator so far.
 
-After that, the event stream, seeks, puzzles, TV and cloud eval (M4–M5).
+## M5: lichess extras (in progress)
+
+- `lichess_puzzle.h` (step 1): the puzzle of the day (`/api/puzzle/daily`)
+  or a random one (`/api/puzzle/next`), fetched without the token, so they
+  do not count for the account's puzzle rating. A puzzle starts at
+  `puzzle.fen` (after the opponent's `lastMove`, which the board marks); the
+  side to move solves it, `solution[]` alternating with lichess's replies.
+- The menu (tap "Lichess-Tab5"): Puzzle of the day, Random puzzle. A wrong
+  move is taken back ("with help"); any mate counts where the solution mates;
+  Hint names the piece to move; Solution plays the rest; Next loads another.
+  Puzzles are not saved.
+- The menu is a button at the top right: New game, Puzzle of the day,
+  Random puzzle, and the settings Wi-Fi and lichess account (the network line
+  at the bottom is no longer a button).
+- Wi-Fi (`src/setup/wifi_setup.c`): the box scans for networks (strongest
+  first, open ones marked); a tap asks for the password on the on-screen
+  keyboard (Show / Hide) and joins. A network that works is saved (NVS, not
+  encrypted until M6) and used at boot ahead of the one set at build time;
+  one that does not goes back to the network the Tab5 was on.
+
+Tests: `tests/lichess_puzzle_test.c`, and a puzzle in `tests/app_ui_test.c`.
+
+Next: lichess TV, the eval bar and hints (cloud eval), game review.
+

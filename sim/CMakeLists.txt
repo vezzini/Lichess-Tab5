@@ -70,7 +70,7 @@ target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
 add_library(lichess STATIC ${SHARED}/lichess/lichess.c ${SHARED}/lichess/lichess_game.c
                            ${SHARED}/lichess/lichess_session.c ${SHARED}/lichess/lichess_events.c
                            ${SHARED}/lichess/lichess_seek.c
-                           ${SHARED}/lichess/lichess_challenge.c)
+                           ${SHARED}/lichess/lichess_challenge.c ${SHARED}/lichess/lichess_puzzle.c)
 target_include_directories(lichess PUBLIC ${SHARED})
 target_compile_options(lichess PRIVATE -Wall -Wextra)
 target_link_libraries(lichess PUBLIC cjson chess_core pthread)
@@ -82,7 +82,7 @@ target_compile_options(hal_platform_sim PRIVATE -Wall -Wextra)
 target_link_libraries(hal_platform_sim PUBLIC pthread)
 
 # Setting the lichess token from a browser.
-add_library(setup STATIC ${SHARED}/setup/token_setup.c)
+add_library(setup STATIC ${SHARED}/setup/token_setup.c ${SHARED}/setup/wifi_setup.c)
 target_include_directories(setup PUBLIC ${SHARED})
 target_compile_options(setup PRIVATE -Wall -Wextra)
 target_link_libraries(setup PUBLIC lichess hal_storage_sim hal_platform_sim pthread)
@@ -158,6 +158,14 @@ target_include_directories(lichess_events_test PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_compile_options(lichess_events_test PRIVATE -Wall -Wextra)
 target_link_libraries(lichess_events_test PRIVATE lichess)
 add_test(NAME lichess_events COMMAND lichess_events_test)
+
+add_executable(lichess_puzzle_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/lichess_puzzle_test.c
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                                   ${SHARED}/net/line_buffer.c)
+target_include_directories(lichess_puzzle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(lichess_puzzle_test PRIVATE -Wall -Wextra)
+target_link_libraries(lichess_puzzle_test PRIVATE lichess)
+add_test(NAME lichess_puzzle COMMAND lichess_puzzle_test)
 
 add_executable(token_setup_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/token_setup_test.c
                                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c

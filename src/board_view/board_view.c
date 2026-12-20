@@ -38,6 +38,7 @@ struct board_view {
     bool input_enabled;
 
     int selected;                /* square or -1 */
+    int before_from, before_to;  /* the move before the game's start position, or -1 */
     uint64_t targets;
 
     /* current press */
@@ -125,7 +126,7 @@ static void draw_coordinates(board_view_t *bv)
 
 static void redraw(board_view_t *bv)
 {
-    int last_from = -1, last_to = -1;
+    int last_from = bv->before_from, last_to = bv->before_to;
     cc_last_move(bv->game, &last_from, &last_to);
     int check_sq = cc_in_check(bv->game) ? cc_king_square(bv->game, cc_side_to_move(bv->game)) : -1;
 
@@ -391,6 +392,7 @@ board_view_t *board_view_create(lv_obj_t *parent, cc_game_t *game)
     bv->game = game;
     bv->input_enabled = true;
     bv->selected = -1;
+    bv->before_from = bv->before_to = -1;
     bv->press_from = -1;
     bv->press_target = -1;
 
@@ -494,3 +496,10 @@ void board_view_set_input_enabled(board_view_t *bv, bool enabled)
 int board_view_selected(const board_view_t *bv) { return bv->selected; }
 uint64_t board_view_targets(const board_view_t *bv) { return bv->targets; }
 bool board_view_promotion_pending(const board_view_t *bv) { return bv->promo_overlay != NULL; }
+
+void board_view_set_move_before(board_view_t *bv, int from, int to)
+{
+    bv->before_from = from;
+    bv->before_to = to;
+    redraw(bv);
+}

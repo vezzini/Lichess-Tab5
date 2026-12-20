@@ -5,9 +5,11 @@
 #include "hal/storage.h"
 #include "lichess/lichess_challenge.h"
 #include "lichess/lichess_events.h"
+#include "lichess/lichess_puzzle.h"
 #include "lichess/lichess_seek.h"
 #include "lichess/lichess_session.h"
 #include "setup/token_setup.h"
+#include "setup/wifi_setup.h"
 #include <stdint.h>
 #include <strings.h>
 #include <stdio.h>
@@ -31,8 +33,9 @@
  *   move list, two clocks show the time left, and Resign / Draw replace Undo.
  * - Games are saved as PGN (games/game_store.h) when they end and when a new
  *   game is started; a game keeps its file if it goes on after an undo.
- * - Tapping the network line opens the lichess account box: while it is open
- *   a page on the local network takes a new token (setup/token_setup.h). */
+ * - The menu (top right): a new game, puzzles, Wi-Fi (setup/wifi_setup.h) and
+ *   the lichess account box, which while open lets a page on the local
+ *   network take a new token (setup/token_setup.h). */
 
 #define PANEL_TEXT   0xBABABA
 #define PANEL_MUTED  0x999999
@@ -45,7 +48,8 @@
 #define ERROR_RED    0xCC3333
 #define FONT         (&lv_font_montserrat_28)
 
-typedef enum { MODE_FRIEND, MODE_COMPUTER, MODE_LICHESS, MODE_ONLINE } game_mode_t;   /* = the dialog's order */
+/* The first OPPONENTS are the new-game dialog's opponents, in its order. */
+typedef enum { MODE_FRIEND, MODE_COMPUTER, MODE_LICHESS, MODE_ONLINE, MODE_PUZZLE } game_mode_t;
 #define OPPONENTS 4
 typedef enum { PICK_WHITE, PICK_RANDOM, PICK_BLACK } color_pick_t;
 
@@ -98,6 +102,16 @@ static char s_accepted_name[LICHESS_USERNAME_MAX];
 static uint32_t s_accepted_at;
 static uint32_t s_seek_closed_at;           /* lichess ended the seek; the game should follow */
 static char s_events_for[LICHESS_USERNAME_MAX];   /* the account the event stream is open for */
+/* A puzzle (MODE_PUZZLE). */
+static lichess_puzzle_t s_pz;
+static bool s_pz_loading;
+static bool s_pz_ready;                     /* s_pz is on the board */
+static int s_pz_step;                       /* the next move of the solution */
+static bool s_pz_helped;                    /* a mistake, a hint or the solution */
+static bool s_pz_showing;                   /* playing the rest of the solution */
+static uint32_t s_pz_next_at;               /* when lichess's reply (or the next shown move) comes; 0 none */
+static char s_pz_msg[128];                  /* feedback, or why there is no puzzle */
+static bool s_pz_msg_bad;
 /* The bar under the move list: an offer from the opponent, ours, or that the
  * opponent left (with lichess's countdown to claiming the win). */
 typedef enum { OFFER_NONE, OFFER_GONE, OFFER_TAKEBACK, OFFER_DRAW, OFFER_MY_TAKEBACK, OFFER_MY_DRAW } offer_t;
@@ -123,6 +137,9 @@ void app_ui_set_engine(const engine_provider_t *engine) { s_engine = engine ? en
 
 static void update_panel(void);
 static void update_offer(void);
+static void poll_puzzle(void);
+static void poll_wifi(void);
+static void menu_button_clicked(lv_event_t *e);
 static void close_challenge_box(void);
 static void maybe_show_challenge(void);
 static void close_resume_box(void);
@@ -287,7 +304,17 @@ static void save_game_as(const char *result)
     }
 }
 
-static void save_game(void) { save_game_as(NULL); }
+/* A game on the board that New (or a lichess game) would save first. */
+static bool board_game_unsaved(void)
+{
+    return (s_mode == MODE_FRIEND || s_mode == MODE_COMPUTER) && cc_status(s_ui.game) == CC_ONGOING &&
+           cc_ply_count(s_ui.game) > 0;
+}
+
+static void save_game(void)
+{
+    if (s_mode != MODE_PUZZLE) save_game_as(NULL);   /* puzzles are not kept */
+}
 
 /* ---- the computer's moves ----------------------------------------------- */
 
@@ -651,6 +678,8 @@ static void poll_timer(lv_timer_t *t)
 {
     (void)t;
     poll_engine();
+    poll_puzzle();
+    poll_wifi();
     poll_events();
     poll_lichess();
     poll_account();
@@ -842,10 +871,163 @@ static void update_lichess_status(void)
     set_enabled(s_ui.undo, live && plies >= (white ? 1 : 2) && !takebacks && !s_lpending);
 }
 
+/* ---- puzzles ------------------------------------------------------------ */
+
+static int uci_square(const char *s) { return CC_SQ(s[0] - 'a', s[1] - '1'); }
+
+static bool pz_solved(void) { return s_pz_ready && s_pz_step >= s_pz.solution_len; }
+
+/* The solver's turn: their move is next and nothing is being played for them. */
+static bool pz_my_turn(void)
+{
+    return s_pz_ready && !pz_solved() && !s_pz_showing && !s_pz_next_at && s_pz_step % 2 == 0;
+}
+
+static void pz_say(const char *msg, bool bad)
+{
+    snprintf(s_pz_msg, sizeof(s_pz_msg), "%s", msg);
+    s_pz_msg_bad = bad;
+}
+
+static void update_puzzle_panel(void)
+{
+    uint32_t color = PANEL_TEXT;
+    const char *side = s_human == CC_WHITE ? "white" : "black";
+    if (s_pz_loading) {
+        lv_label_set_text(s_ui.status, "Loading the puzzle...");
+    } else if (!s_pz_ready) {
+        lv_label_set_text(s_ui.status, s_pz_msg[0] ? s_pz_msg : "No puzzle.");
+        color = ERROR_RED;
+    } else if (pz_solved()) {
+        lv_label_set_text_fmt(s_ui.status, "Puzzle %s (rating %d)\n%s", s_pz.id, s_pz.rating,
+                              s_pz_helped ? "Solved, with help." : "Solved!");
+        color = GAME_OVER;
+    } else {
+        if (s_pz_msg[0]) lv_label_set_text_fmt(s_ui.status, "Puzzle %s (rating %d)\n%s", s_pz.id, s_pz.rating, s_pz_msg);
+        else lv_label_set_text_fmt(s_ui.status, "Puzzle %s (rating %d)\nFind the best move for %s.",
+                                   s_pz.id, s_pz.rating, side);
+        if (s_pz_msg_bad) color = ERROR_RED;
+    }
+    lv_obj_set_style_text_color(s_ui.status, lv_color_hex(color), 0);
+    board_view_set_input_enabled(s_ui.board, pz_my_turn());
+
+    lv_obj_add_flag(s_ui.undo, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.retry, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_ui.resign, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_ui.draw, LV_OBJ_FLAG_HIDDEN);
+    /* Solution / Next, and Hint. */
+    bool done = pz_solved() || (!s_pz_ready && !s_pz_loading);
+    set_button_text(s_ui.resign, done ? "Next" : "Solution");
+    set_enabled(s_ui.resign, done || (s_pz_ready && !s_pz_showing));
+    set_button_text(s_ui.draw, "Hint");
+    set_enabled(s_ui.draw, pz_my_turn());
+    sync_moves();
+}
+
+static void start_puzzle(bool daily);
+
+/* The solver moved: right (lichess replies), or not (taken back). */
+static void puzzle_on_move(void)
+{
+    int n = cc_ply_count(s_ui.game);
+    char uci[8];
+    if (!s_pz_ready || n == 0 || !cc_uci_at(s_ui.game, n - 1, uci, sizeof(uci))) return;
+    /* lichess takes any mate where the solution mates. */
+    if (strcmp(uci, s_pz.solution[s_pz_step]) == 0 || cc_status(s_ui.game) == CC_CHECKMATE) {
+        s_pz_step++;
+        pz_say(pz_solved() ? "" : "Best move! Keep going.", false);
+        if (!pz_solved()) s_pz_next_at = lv_tick_get();      /* lichess's reply, shortly */
+    } else {
+        cc_undo(s_ui.game);
+        s_pz_helped = true;
+        pz_say("That is not the move: try again.", true);
+        board_view_refresh(s_ui.board);
+    }
+    update_panel();
+}
+
+/* Play the next move of the solution for the board (a reply, or a shown move). */
+static void puzzle_play_next(void)
+{
+    s_pz_next_at = 0;
+    if (pz_solved()) return;
+    if (!cc_move_uci(s_ui.game, s_pz.solution[s_pz_step], NULL, 0)) {
+        pz_say("The Tab5 could not play the solution.", true);
+        s_pz_showing = false;
+    } else {
+        s_pz_step++;
+        if (s_pz_showing && !pz_solved()) s_pz_next_at = lv_tick_get();
+        else s_pz_showing = false;
+    }
+    board_view_refresh(s_ui.board);
+    update_panel();
+}
+
+static void poll_puzzle(void)
+{
+    if (s_mode != MODE_PUZZLE) return;
+    if (s_pz_loading) {
+        char err[128];
+        lichess_puzzle_state_t st = lichess_puzzle_take(&s_pz, err, sizeof(err));
+        if (st == LICHESS_PUZZLE_LOADING) return;
+        s_pz_loading = false;
+        if (st == LICHESS_PUZZLE_READY && cc_set_fen(s_ui.game, s_pz.fen)) {
+            s_pz_ready = true;
+            s_human = cc_side_to_move(s_ui.game);
+            board_view_set_flipped(s_ui.board, s_human == CC_BLACK);
+            if (strlen(s_pz.last_move) >= 4)
+                board_view_set_move_before(s_ui.board, uci_square(s_pz.last_move), uci_square(s_pz.last_move + 2));
+            board_view_refresh(s_ui.board);
+        } else {
+            pz_say(st == LICHESS_PUZZLE_READY ? "lichess sent a puzzle the Tab5 cannot read." : err, true);
+        }
+        update_panel();
+        return;
+    }
+    /* lichess's reply after a pause, the shown solution a move at a time. */
+    if (s_pz_next_at && lv_tick_elaps(s_pz_next_at) > (s_pz_showing ? 900u : 500u)) puzzle_play_next();
+}
+
+static void hint_clicked_puzzle(void)
+{
+    if (!pz_my_turn()) return;
+    static const char *const names[] = { "", "pawn", "knight", "bishop", "rook", "queen", "king" };
+    int from = uci_square(s_pz.solution[s_pz_step]);
+    cc_piece_t p = cc_piece_at(s_ui.game, from);
+    int kind = (int)p >= (int)CC_BP ? (int)p - (int)CC_BP + 1 : (int)p;
+    char msg[64];
+    snprintf(msg, sizeof(msg), "Hint: move the %s on %c%c.", names[kind], s_pz.solution[s_pz_step][0],
+             s_pz.solution[s_pz_step][1]);
+    s_pz_helped = true;
+    pz_say(msg, false);
+    update_panel();
+}
+
+static void solution_clicked_puzzle(void)
+{
+    if (pz_solved() || (!s_pz_ready && !s_pz_loading)) {   /* Next */
+        start_puzzle(false);
+        return;
+    }
+    if (!s_pz_ready || s_pz_showing) return;
+    s_pz_helped = s_pz_showing = true;
+    pz_say("The solution:", false);
+    s_pz_next_at = lv_tick_get() - 1000;        /* the first move at once */
+    update_panel();
+}
+
 static void update_panel(void)
 {
     cc_game_t *g = s_ui.game;
     bool lichess = on_lichess();
+    if (s_mode == MODE_PUZZLE) {
+        lv_obj_add_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
+        update_puzzle_panel();
+        return;
+    }
+    lv_obj_remove_flag(s_ui.undo, LV_OBJ_FLAG_HIDDEN);
+    set_button_text(s_ui.draw, "Draw");
     lv_obj_update_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN, !lichess);
     if (!lichess) lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_flag(s_ui.resign, LV_OBJ_FLAG_HIDDEN, !lichess);
@@ -892,6 +1074,7 @@ static void on_move(board_view_t *bv, const char *san, void *user)
 {
     (void)bv; (void)san; (void)user;
     if (on_lichess()) lichess_on_move();
+    else if (s_mode == MODE_PUZZLE) puzzle_on_move();
     else after_move();
 }
 
@@ -934,6 +1117,10 @@ static void flip_clicked(lv_event_t *e)
 static void draw_clicked(lv_event_t *e)
 {
     (void)e;
+    if (s_mode == MODE_PUZZLE) {
+        hint_clicked_puzzle();
+        return;
+    }
     if (!lichess_live()) return;
     s_lerr[0] = '\0';
     lichess_session_send(LICHESS_ACTION_DRAW_YES, NULL);
@@ -983,6 +1170,10 @@ static void confirm_clicked(lv_event_t *e)
 static void resign_clicked(lv_event_t *e)
 {
     (void)e;
+    if (s_mode == MODE_PUZZLE) {
+        solution_clicked_puzzle();
+        return;
+    }
     if (s_seeking) {                                    /* Cancel the search or the challenge */
         stop_waiting(true);
         s_lerr[0] = '\0';
@@ -1011,6 +1202,7 @@ static void start_game(game_mode_t mode, color_pick_t pick, int level, int clock
     stop_engine();
     s_mode = mode;
     s_level = level;
+    board_view_set_move_before(s_ui.board, -1, -1);
     if (pick == PICK_RANDOM) s_human = (lv_tick_get() & 1) ? CC_BLACK : CC_WHITE;
     else s_human = pick == PICK_BLACK ? CC_BLACK : CC_WHITE;
     cc_reset(s_ui.game);
@@ -1042,6 +1234,27 @@ static void start_game(game_mode_t mode, color_pick_t pick, int level, int clock
     board_view_refresh(s_ui.board);
     update_panel();
     maybe_start_engine();
+}
+
+static void start_puzzle(bool daily)
+{
+    if (on_lichess()) leave_lichess();
+    else save_game();
+    s_file[0] = '\0';
+    stop_engine();
+    s_mode = MODE_PUZZLE;
+    lv_label_set_text(s_ui.saved, "");          /* the last game's file */
+    cc_reset(s_ui.game);
+    board_view_set_move_before(s_ui.board, -1, -1);
+    memset(&s_pz, 0, sizeof(s_pz));
+    s_pz_ready = s_pz_helped = s_pz_showing = false;
+    s_pz_step = 0;
+    s_pz_next_at = 0;
+    pz_say("", false);
+    s_pz_loading = lichess_puzzle_fetch(daily);
+    if (!s_pz_loading) pz_say("Could not fetch a puzzle.", true);
+    board_view_refresh(s_ui.board);
+    update_panel();
 }
 
 /* ---- new-game dialog ---------------------------------------------------- */
@@ -1234,6 +1447,7 @@ static void challenge_answered(lv_event_t *e)
         s_mode = MODE_ONLINE;
         s_human = c.color == 'b' ? CC_BLACK : CC_WHITE;
         cc_reset(s_ui.game);
+        board_view_set_move_before(s_ui.board, -1, -1);
         begin_lichess_game();
         memset(&s_lst, 0, sizeof(s_lst));
         s_challenged[0] = '\0';
@@ -1254,7 +1468,7 @@ static void challenge_answered(lv_event_t *e)
 static void maybe_show_challenge(void)
 {
     if (!s_incoming_n || s_ui.challenge || s_ui.resume || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi) return;
     if (lichess_live() || s_accepted_id[0]) return;     /* after this game */
     const lichess_event_t *c = &s_incoming[0];
     lv_obj_t *mb = new_box("Challenge", 760);
@@ -1275,7 +1489,7 @@ static void maybe_show_challenge(void)
     const char *unplayable = challenge_unplayable(c, &reason);
     const char *note = unplayable ? unplayable
                      : s_seeking ? "The search for an opponent will stop."
-                     : (!on_lichess() && cc_status(s_ui.game) == CC_ONGOING && cc_ply_count(s_ui.game) > 0)
+                     : (board_game_unsaved())
                        ? "The current game will be saved." : "";
     snprintf(text, sizeof(text), "%s%s challenges you.\n%s %s %s, %s.%s%s", who, rating, clock,
              c->rated ? "rated" : "casual", c->speed, colour, note[0] ? "\n\n" : "", note);
@@ -1322,6 +1536,7 @@ static void resume_answered(lv_event_t *e)
     s_human = g.color == 'b' ? CC_BLACK : CC_WHITE;    /* the first state confirms it */
     s_challenged[0] = '\0';
     cc_reset(s_ui.game);
+    board_view_set_move_before(s_ui.board, -1, -1);
     memset(&s_lst, 0, sizeof(s_lst));
     board_view_set_flipped(s_ui.board, s_human == CC_BLACK);
     follow_game(g.id);
@@ -1331,7 +1546,7 @@ static void resume_answered(lv_event_t *e)
 static void maybe_show_resume(void)
 {
     if (!s_resumable_n || s_ui.resume || s_ui.challenge || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi) return;
     if (lichess_busy()) return;
     while (s_resumable_n && (strcmp(s_resumable[0].id, s_lst.game_id) == 0 || strcmp(s_resumable[0].id, s_lg.id) == 0))
         remove_resumable(s_resumable[0].id);           /* the game on the board */
@@ -1348,7 +1563,7 @@ static void maybe_show_resume(void)
     char clock[48] = "";
     if (g->seconds_left >= 0)
         snprintf(clock, sizeof(clock), " You have %d:%02d left.", g->seconds_left / 60, g->seconds_left % 60);
-    bool saved = !on_lichess() && cc_status(s_ui.game) == CC_ONGOING && cc_ply_count(s_ui.game) > 0;
+    bool saved = board_game_unsaved();
     snprintf(text, sizeof(text), "Your game against %s is still going on lichess%s%s%s",
              who, g->my_turn ? ", and it is your move." : ".", clock,
              saved ? "\n\nThe current game will be saved." : "");
@@ -1403,12 +1618,15 @@ static void name_keyboard_event(lv_event_t *e)
     else if (lv_event_get_code(e) == LV_EVENT_CANCEL) close_name_box();
 }
 
-static void player_clicked(lv_event_t *e)
+/* A full-screen text entry above everything: a title, the field with OK, a
+ * hint line, and the on-screen keyboard (its OK key is `kb_cb`'s READY). */
+typedef struct { lv_obj_t *box, *ta, *ok, *hint; } entry_t;
+
+static entry_t entry_screen(const char *title_text, const char *hint, lv_event_cb_t ok_cb, lv_event_cb_t kb_cb)
 {
-    (void)e;
-    if (s_ui.name_box) return;
-    lv_obj_t *box = lv_obj_create(lv_layer_top());     /* above the dialog */
-    s_ui.name_box = box;
+    entry_t en;
+    lv_obj_t *box = lv_obj_create(lv_layer_top());     /* above the dialogs */
+    en.box = box;
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, 1280, 720);
     lv_obj_set_style_bg_color(box, lv_color_hex(0x161512), 0);
@@ -1419,39 +1637,55 @@ static void player_clicked(lv_event_t *e)
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title = lv_label_create(box);
-    lv_label_set_text(title, "Challenge a lichess player");
+    lv_label_set_text(title, title_text);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(title, 1200);
     lv_obj_set_pos(title, 40, 28);
-    s_ui.name_ta = lv_textarea_create(box);
-    lv_textarea_set_one_line(s_ui.name_ta, true);
-    lv_textarea_set_max_length(s_ui.name_ta, LICHESS_USERNAME_MAX - 2);
-    lv_textarea_set_accepted_chars(s_ui.name_ta,
-                                   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
-    lv_textarea_set_placeholder_text(s_ui.name_ta, "lichess name");
-    lv_textarea_set_text(s_ui.name_ta, s_pick_player);
-    lv_obj_set_style_bg_color(s_ui.name_ta, lv_color_hex(PANEL_BG), 0);
-    lv_obj_set_style_border_color(s_ui.name_ta, lv_color_hex(ACCENT), 0);
-    lv_obj_set_style_text_color(s_ui.name_ta, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_color(s_ui.name_ta, lv_color_hex(0xFFFFFF), LV_PART_CURSOR);
-    lv_obj_set_style_text_color(s_ui.name_ta, lv_color_hex(PANEL_MUTED), LV_PART_TEXTAREA_PLACEHOLDER);
-    lv_obj_set_size(s_ui.name_ta, 600, 64);
-    lv_obj_set_pos(s_ui.name_ta, 40, 80);
-    lv_obj_add_state(s_ui.name_ta, LV_STATE_FOCUSED);   /* shows the cursor */
-    s_ui.name_anyone = dialog_button(box, "Anyone", 200, name_anyone_clicked, NULL);
-    lv_obj_set_pos(s_ui.name_anyone, 820, 80);
-    s_ui.name_ok = dialog_button(box, "OK", 200, name_ok_clicked, NULL);
-    lv_obj_set_style_bg_color(s_ui.name_ok, lv_color_hex(ACCENT), 0);
-    lv_obj_set_pos(s_ui.name_ok, 1040, 80);
-    s_ui.name_hint = lv_label_create(box);
-    lv_label_set_text(s_ui.name_hint, "They get the challenge on lichess. \"Anyone\" searches for an opponent.");
-    lv_obj_set_style_text_color(s_ui.name_hint, lv_color_hex(PANEL_MUTED), 0);
-    lv_obj_set_pos(s_ui.name_hint, 40, 164);
+    en.ta = lv_textarea_create(box);
+    lv_textarea_set_one_line(en.ta, true);
+    lv_obj_set_style_bg_color(en.ta, lv_color_hex(PANEL_BG), 0);
+    lv_obj_set_style_border_color(en.ta, lv_color_hex(ACCENT), 0);
+    lv_obj_set_style_text_color(en.ta, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_color(en.ta, lv_color_hex(0xFFFFFF), LV_PART_CURSOR);
+    lv_obj_set_style_text_color(en.ta, lv_color_hex(PANEL_MUTED), LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_size(en.ta, 600, 64);
+    lv_obj_set_pos(en.ta, 40, 80);
+    lv_obj_add_state(en.ta, LV_STATE_FOCUSED);         /* shows the cursor */
+    en.ok = dialog_button(box, "OK", 200, ok_cb, NULL);
+    lv_obj_set_style_bg_color(en.ok, lv_color_hex(ACCENT), 0);
+    lv_obj_set_pos(en.ok, 1040, 80);
+    en.hint = lv_label_create(box);
+    lv_label_set_text(en.hint, hint);
+    lv_obj_set_style_text_color(en.hint, lv_color_hex(PANEL_MUTED), 0);
+    lv_obj_set_pos(en.hint, 40, 164);
 
     lv_obj_t *kb = lv_keyboard_create(box);
     lv_obj_set_size(kb, 1280, 470);
     lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_text_font(kb, FONT, LV_PART_ITEMS);
-    lv_keyboard_set_textarea(kb, s_ui.name_ta);
-    lv_obj_add_event_cb(kb, name_keyboard_event, LV_EVENT_ALL, NULL);
+    lv_keyboard_set_textarea(kb, en.ta);
+    lv_obj_add_event_cb(kb, kb_cb, LV_EVENT_ALL, NULL);
+    return en;
+}
+
+static void player_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_ui.name_box) return;
+    entry_t en = entry_screen("Challenge a lichess player",
+                              "They get the challenge on lichess. \"Anyone\" searches for an opponent.",
+                              name_ok_clicked, name_keyboard_event);
+    s_ui.name_box = en.box;
+    s_ui.name_ta = en.ta;
+    s_ui.name_ok = en.ok;
+    s_ui.name_hint = en.hint;
+    lv_textarea_set_max_length(s_ui.name_ta, LICHESS_USERNAME_MAX - 2);
+    lv_textarea_set_accepted_chars(s_ui.name_ta,
+                                   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
+    lv_textarea_set_placeholder_text(s_ui.name_ta, "lichess name");
+    lv_textarea_set_text(s_ui.name_ta, s_pick_player);
+    s_ui.name_anyone = dialog_button(en.box, "Anyone", 200, name_anyone_clicked, NULL);
+    lv_obj_set_pos(s_ui.name_anyone, 820, 80);
 }
 
 static void new_game_clicked(lv_event_t *e)
@@ -1499,9 +1733,9 @@ static void new_game_clicked(lv_event_t *e)
     const char *note = NULL;
     if (lichess_live()) note = lichess_game_ply_count(&s_lg) < 2 ? "Your lichess game will be aborted."
                                                                  : "Your lichess game will be resigned and saved.";
-    else if (!on_lichess() && cc_status(s_ui.game) == CC_ONGOING && cc_ply_count(s_ui.game) > 0)
+    else if (board_game_unsaved())
         note = "The current game will be saved.";
-    else if (!lichess_account()) note = "lichess AI and Online need a lichess token: tap the network line to add one.";
+    else if (!lichess_account()) note = "lichess AI and Online need a lichess token: menu, lichess account.";
     else if (s_seeking) note = "The search for an opponent will stop.";
     if (note) {
         lv_obj_t *l = lv_label_create(content);
@@ -1515,6 +1749,250 @@ static void new_game_clicked(lv_event_t *e)
     style_dialog_button(s_ui.start, 200, dialog_clicked, (void *)(uintptr_t)true);
     finish_footer(mb, s_ui.start);
     sync_dialog();
+}
+
+/* ---- the menu (the button at the top right) ---------------------------- */
+
+static void account_clicked(lv_event_t *e);
+static void open_wifi_box(void);
+
+static void close_menu(void)
+{
+    if (!s_ui.menu) return;
+    lv_msgbox_close_async(s_ui.menu);
+    s_ui.menu = s_ui.menu_new = s_ui.menu_daily = s_ui.menu_puzzle = NULL;
+    s_ui.menu_wifi = s_ui.menu_account = s_ui.menu_close = NULL;
+}
+
+typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_WIFI, MENU_ACCOUNT } menu_item_t;
+
+static void menu_clicked(lv_event_t *e)
+{
+    menu_item_t item = (menu_item_t)(uintptr_t)lv_event_get_user_data(e);
+    close_menu();
+    switch (item) {
+    case MENU_NEW:     new_game_clicked(NULL); break;
+    case MENU_DAILY:   start_puzzle(true); break;
+    case MENU_PUZZLE:  start_puzzle(false); break;
+    case MENU_WIFI:    open_wifi_box(); break;
+    case MENU_ACCOUNT: account_clicked(NULL); break;
+    default: break;
+    }
+}
+
+static lv_obj_t *menu_section(lv_obj_t *parent, const char *text)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(PANEL_MUTED), 0);
+    return l;
+}
+
+static void menu_button_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_ui.menu || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.challenge || s_ui.resume || s_ui.wifi)
+        return;
+    lv_obj_t *mb = new_box("Menu", 600);
+    s_ui.menu = mb;
+    lv_obj_t *content = lv_msgbox_get_content(mb);
+    lv_obj_set_style_pad_all(content, 16, 0);
+    lv_obj_set_style_pad_row(content, 10, 0);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    s_ui.menu_new = dialog_button(content, LV_SYMBOL_PLUS "  New game", 560, menu_clicked, (void *)(uintptr_t)MENU_NEW);
+    s_ui.menu_daily = dialog_button(content, LV_SYMBOL_IMAGE "  Puzzle of the day", 560, menu_clicked,
+                                    (void *)(uintptr_t)MENU_DAILY);
+    s_ui.menu_puzzle = dialog_button(content, LV_SYMBOL_SHUFFLE "  Random puzzle", 560, menu_clicked,
+                                     (void *)(uintptr_t)MENU_PUZZLE);
+    menu_section(content, "Settings");
+    s_ui.menu_wifi = dialog_button(content, LV_SYMBOL_WIFI "  Wi-Fi", 560, menu_clicked, (void *)(uintptr_t)MENU_WIFI);
+    s_ui.menu_account = dialog_button(content, LV_SYMBOL_SETTINGS "  lichess account", 560, menu_clicked,
+                                      (void *)(uintptr_t)MENU_ACCOUNT);
+    if (lichess_live()) menu_section(content, "A puzzle resigns your lichess game.");
+    s_ui.menu_close = lv_msgbox_add_footer_button(mb, "Close");
+    style_dialog_button(s_ui.menu_close, 200, menu_clicked, (void *)(uintptr_t)MENU_CLOSE);
+    finish_footer(mb, NULL);
+}
+
+/* ---- Wi-Fi (from the menu) ---------------------------------------------- */
+
+static char s_join_ssid[33];                /* the network whose password is being typed */
+static wifi_setup_state_t s_wifi_seen = WIFI_SETUP_IDLE;
+
+static void close_wifi_box(void)
+{
+    if (!s_ui.wifi) return;
+    lv_msgbox_close_async(s_ui.wifi);
+    s_ui.wifi = s_ui.wifi_state = s_ui.wifi_list = s_ui.wifi_scan = s_ui.wifi_close = NULL;
+    memset(s_ui.wifi_ap, 0, sizeof(s_ui.wifi_ap));
+}
+
+static void close_pass_box(void)
+{
+    if (!s_ui.pass_box) return;
+    lv_obj_delete_async(s_ui.pass_box);
+    s_ui.pass_box = s_ui.pass_ta = s_ui.pass_ok = s_ui.pass_show = s_ui.pass_hint = NULL;
+}
+
+static void join(const char *pass)
+{
+    wifi_setup_join(s_join_ssid, pass);
+    s_wifi_seen = WIFI_SETUP_IDLE;              /* show the new state */
+}
+
+static void pass_ok_clicked(lv_event_t *e)
+{
+    (void)e;
+    const char *pass = lv_textarea_get_text(s_ui.pass_ta);
+    if (strlen(pass) < 8) {                     /* WPA needs 8 or more */
+        lv_label_set_text(s_ui.pass_hint, "A Wi-Fi password has 8 to 64 characters.");
+        lv_obj_set_style_text_color(s_ui.pass_hint, lv_color_hex(ERROR_RED), 0);
+        return;
+    }
+    join(pass);
+    close_pass_box();
+}
+
+static void pass_keyboard_event(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_READY) pass_ok_clicked(e);
+    else if (lv_event_get_code(e) == LV_EVENT_CANCEL) close_pass_box();
+}
+
+static void pass_show_clicked(lv_event_t *e)
+{
+    (void)e;
+    bool hide = !lv_textarea_get_password_mode(s_ui.pass_ta);
+    lv_textarea_set_password_mode(s_ui.pass_ta, hide);
+    lv_label_set_text(lv_obj_get_child(s_ui.pass_show, 0), hide ? "Show" : "Hide");
+}
+
+static void network_clicked(lv_event_t *e)
+{
+    int i = (int)(uintptr_t)lv_event_get_user_data(e);
+    wifi_setup_status_t st;
+    wifi_setup_status(&st);
+    if (i >= st.n_aps || st.state == WIFI_SETUP_JOINING || st.state == WIFI_SETUP_SCANNING) return;
+    snprintf(s_join_ssid, sizeof(s_join_ssid), "%s", st.aps[i].ssid);
+    if (!st.aps[i].secure) {                    /* open: no password */
+        join("");
+        return;
+    }
+    char title[64];
+    snprintf(title, sizeof(title), "Password for %s", s_join_ssid);
+    entry_t en = entry_screen(title, "The Tab5 keeps it, to join this network from now on.",
+                              pass_ok_clicked, pass_keyboard_event);
+    s_ui.pass_box = en.box;
+    s_ui.pass_ta = en.ta;
+    s_ui.pass_ok = en.ok;
+    s_ui.pass_hint = en.hint;
+    lv_textarea_set_max_length(s_ui.pass_ta, 64);
+    lv_textarea_set_password_mode(s_ui.pass_ta, true);
+    lv_textarea_set_placeholder_text(s_ui.pass_ta, "password");
+    s_ui.pass_show = dialog_button(en.box, "Show", 200, pass_show_clicked, NULL);
+    lv_obj_set_pos(s_ui.pass_show, 820, 80);
+}
+
+static const char *signal_word(int rssi)
+{
+    return rssi >= -60 ? "strong" : rssi >= -72 ? "good" : "weak";
+}
+
+static void wifi_state_text(const wifi_setup_status_t *st)
+{
+    char ssid[33] = "", ip[24] = "", text[200];
+    bool on = hal_wifi_connected(), named = hal_wifi_ssid(ssid, sizeof(ssid));
+    if (!on) snprintf(text, sizeof(text), "Not connected.");
+    else if (!named) snprintf(text, sizeof(text), "Connected.");       /* the sim: the computer's network */
+    else if (hal_wifi_address(ip, sizeof(ip))) snprintf(text, sizeof(text), "Connected to %s (%s).", ssid, ip);
+    else snprintf(text, sizeof(text), "Connected to %s.", ssid);
+    if (st->message[0]) {
+        size_t n = strlen(text);
+        snprintf(text + n, sizeof(text) - n, "\n%s", st->message);
+    }
+    lv_label_set_text(s_ui.wifi_state, text);
+    lv_obj_set_style_text_color(s_ui.wifi_state, lv_color_hex(st->state == WIFI_SETUP_FAILED ? ERROR_RED
+                                                             : st->state == WIFI_SETUP_JOINED ? ACCENT : PANEL_TEXT), 0);
+}
+
+static void fill_networks(const wifi_setup_status_t *st)
+{
+    lv_obj_clean(s_ui.wifi_list);
+    memset(s_ui.wifi_ap, 0, sizeof(s_ui.wifi_ap));
+    for (int i = 0; i < st->n_aps && i < WIFI_SETUP_APS_MAX; i++) {
+        lv_obj_t *b = lv_button_create(s_ui.wifi_list);
+        style_dialog_button(b, lv_pct(100), network_clicked, (void *)(uintptr_t)i);
+        lv_obj_set_height(b, 60);
+        lv_obj_t *name = lv_label_create(b);
+        lv_label_set_text(name, st->aps[i].ssid);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(name, 430);
+        lv_obj_align(name, LV_ALIGN_LEFT_MID, 8, 0);
+        lv_obj_t *info = lv_label_create(b);
+        lv_label_set_text_fmt(info, "%s%s", st->aps[i].secure ? "" : "open, ", signal_word(st->aps[i].rssi));
+        lv_obj_set_style_text_color(info, lv_color_hex(PANEL_MUTED), 0);
+        lv_obj_align(info, LV_ALIGN_RIGHT_MID, -8, 0);
+        s_ui.wifi_ap[i] = b;
+    }
+    if (st->state == WIFI_SETUP_SCANNED && st->n_aps == 0) {
+        lv_obj_t *l = lv_label_create(s_ui.wifi_list);
+        lv_label_set_text(l, "No networks in reach.");
+    }
+}
+
+static void poll_wifi(void)
+{
+    if (!s_ui.wifi) return;
+    wifi_setup_status_t st;
+    wifi_setup_status(&st);
+    if (st.state == s_wifi_seen) return;
+    s_wifi_seen = st.state;
+    wifi_state_text(&st);
+    if (st.state == WIFI_SETUP_SCANNED) fill_networks(&st);
+    bool busy = st.state == WIFI_SETUP_SCANNING || st.state == WIFI_SETUP_JOINING;
+    set_enabled(s_ui.wifi_scan, !busy);
+    for (int i = 0; i < WIFI_SETUP_APS_MAX; i++)
+        if (s_ui.wifi_ap[i]) set_enabled(s_ui.wifi_ap[i], !busy);
+}
+
+static void wifi_box_clicked(lv_event_t *e)
+{
+    if ((bool)(uintptr_t)lv_event_get_user_data(e)) {       /* Scan again */
+        if (wifi_setup_scan()) s_wifi_seen = WIFI_SETUP_IDLE;
+        poll_wifi();
+    } else {
+        close_wifi_box();
+    }
+}
+
+static void open_wifi_box(void)
+{
+    if (s_ui.wifi) return;
+    lv_obj_t *mb = new_box("Wi-Fi", 760);
+    s_ui.wifi = mb;
+    lv_obj_t *content = lv_msgbox_get_content(mb);
+    lv_obj_set_style_pad_all(content, 16, 0);
+    lv_obj_set_style_pad_row(content, 12, 0);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    s_ui.wifi_state = lv_label_create(content);
+    lv_label_set_long_mode(s_ui.wifi_state, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_ui.wifi_state, lv_pct(100));
+    s_ui.wifi_list = lv_obj_create(content);
+    lv_obj_remove_style_all(s_ui.wifi_list);
+    lv_obj_set_size(s_ui.wifi_list, lv_pct(100), 290);
+    lv_obj_set_flex_flow(s_ui.wifi_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_ui.wifi_list, 8, 0);
+    lv_obj_set_scroll_dir(s_ui.wifi_list, LV_DIR_VER);
+
+    s_ui.wifi_scan = lv_msgbox_add_footer_button(mb, "Scan again");
+    s_ui.wifi_close = lv_msgbox_add_footer_button(mb, "Close");
+    style_dialog_button(s_ui.wifi_scan, 220, wifi_box_clicked, (void *)(uintptr_t)true);
+    style_dialog_button(s_ui.wifi_close, 200, wifi_box_clicked, (void *)(uintptr_t)false);
+    finish_footer(mb, NULL);
+
+    wifi_setup_scan();                          /* refused if one is running: shown as it goes */
+    s_wifi_seen = (wifi_setup_state_t)-1;
+    poll_wifi();
 }
 
 /* ---- the lichess account box -------------------------------------------- */
@@ -1736,8 +2214,21 @@ void app_ui_create(const char *platform_name)
     lv_obj_set_style_pad_row(panel, 14, 0);
     lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *title = panel_label(panel, &lv_font_montserrat_48, PANEL_TEXT);
+    /* The title, and the menu button on the right. */
+    lv_obj_t *header = lv_obj_create(panel);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(header, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *title = lv_label_create(header);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(PANEL_TEXT), 0);
     lv_label_set_text(title, "Lichess-Tab5");
+    s_ui.title = title;
+    s_ui.menu_button = panel_button(header, LV_SYMBOL_LIST, menu_button_clicked);
+    lv_obj_set_flex_grow(s_ui.menu_button, 0);
+    lv_obj_set_size(s_ui.menu_button, 72, 64);
 
     s_ui.status = panel_label(panel, FONT, PANEL_TEXT);
 
@@ -1810,13 +2301,7 @@ void app_ui_create(const char *platform_name)
 
     s_net_status = panel_label(panel, FONT, PANEL_MUTED);
     s_ui.net_status = s_net_status;
-    lv_label_set_text_fmt(s_net_status, "%s\nNetwork: checking... " LV_SYMBOL_SETTINGS, platform_name);
-    lv_obj_add_flag(s_net_status, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(s_net_status, 8);
-    lv_obj_set_style_radius(s_net_status, 6, 0);
-    lv_obj_set_style_bg_color(s_net_status, lv_color_hex(BUTTON_BG), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(s_net_status, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(s_net_status, account_clicked, LV_EVENT_CLICKED, NULL);
+    lv_label_set_text_fmt(s_net_status, "%s\nNetwork: checking...", platform_name);
 
     lv_timer_create(poll_timer, 100, NULL);
     update_panel();
@@ -1825,6 +2310,6 @@ void app_ui_create(const char *platform_name)
 void app_ui_set_status(const char *text, bool ok)
 {
     if (!s_net_status) return;
-    lv_label_set_text_fmt(s_net_status, "%s " LV_SYMBOL_SETTINGS, text);   /* tap: lichess account */
+    lv_label_set_text(s_net_status, text);
     lv_obj_set_style_text_color(s_net_status, lv_color_hex(ok ? ACCENT : ERROR_RED), 0);
 }
