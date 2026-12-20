@@ -54,7 +54,7 @@ void app_main(void)
      * it is back, check lichess.org again (and sign in if that never
      * happened). An unreachable lichess.org is tried again every minute. */
     bool was_up = hal_wifi_connected(), reached = ok;
-    int idle_s = 0;
+    int idle_s = 0, quiet_fails = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         bool up = hal_wifi_connected();
@@ -65,6 +65,7 @@ void app_main(void)
              * is back; say "Wi-Fi lost" only if none is after the join. */
             was_up = true;
             reached = false;
+            quiet_fails = 0;
             idle_s = 60;
             continue;
         }
@@ -75,6 +76,7 @@ void app_main(void)
             ESP_LOGW(TAG, "Wi-Fi lost: reconnecting");
             snprintf(summary, sizeof(summary), "Wi-Fi lost: reconnecting...");
             ok = false;
+            quiet_fails = 0;
         } else {
             ok = reached = net_check_run(NULL, NULL, summary, sizeof(summary));   /* already joined */
             const lichess_account_t *acc = lichess_account();
@@ -84,6 +86,15 @@ void app_main(void)
             } else if (ok) {
                 ok = net_check_sign_in(summary, sizeof(summary));
             }
+            if (!ok && quiet_fails < 2) {
+                /* Just back on a network, the first lookups can fail: try
+                 * again in 5 s before showing an error. */
+                quiet_fails++;
+                ESP_LOGW(TAG, "net check failed (%s): again in 5 s", summary);
+                idle_s = 55;
+                continue;
+            }
+            quiet_fails = ok ? 0 : quiet_fails;
             if (ok) ESP_LOGI(TAG, "net check OK: %s", summary);
             else    ESP_LOGE(TAG, "net check FAILED: %s", summary);
         }

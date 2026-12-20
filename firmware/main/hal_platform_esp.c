@@ -34,6 +34,7 @@ static char s_ip[16];    /* "192.168.1.23" while connected */
 static char s_ssid[33];  /* the network asked for last */
 static esp_timer_handle_t s_retry_timer;   /* the slow retries after a drop */
 static int s_retry_ms;
+static volatile bool s_associated;        /* on a network (an IP or not) */
 static volatile bool s_switching;          /* leaving a network on purpose: no reconnect */
 static bool s_joining;                     /* hal_wifi_connect waiting for its network */
 static int s_auth_fails;
@@ -59,8 +60,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        s_associated = true;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
+        s_associated = false;
         xEventGroupClearBits(s_events, BIT_CONNECTED);
         xEventGroupSetBits(s_events, BIT_LEFT);
         s_ip[0] = '\0';
@@ -149,11 +153,14 @@ bool hal_wifi_connect(const char *ssid, const char *password, int timeout_ms)
     esp_timer_stop(s_retry_timer);
     if (s_running) {
         /* The driver ignores a connect while it is on a network: leave it
-         * first (without the usual reconnect), then join the new one. */
+         * first (without the usual reconnect), then join the new one. Off
+         * any network this only stops an attempt still running, and no
+         * event comes for it: no long wait then. */
         s_switching = true;
         xEventGroupClearBits(s_events, BIT_LEFT);
+        bool was_on = s_associated;
         if (esp_wifi_disconnect() == ESP_OK)
-            xEventGroupWaitBits(s_events, BIT_LEFT, pdFALSE, pdFALSE, pdMS_TO_TICKS(3000));
+            xEventGroupWaitBits(s_events, BIT_LEFT, pdFALSE, pdFALSE, pdMS_TO_TICKS(was_on ? 3000 : 300));
         s_switching = false;
         esp_timer_stop(s_retry_timer);
     }
