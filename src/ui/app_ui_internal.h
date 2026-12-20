@@ -20,14 +20,16 @@ typedef struct {
     lv_obj_t *clocks;        /* lichess games: the two clocks */
     lv_obj_t *clock_name[2]; /* white, black */
     lv_obj_t *clock_time[2];
+    lv_obj_t *clock_rating[2];
     lv_obj_t *saved;         /* "Saved as game-0001.pgn" */
 
     /* The new-game dialog while it is open (else all NULL). */
     lv_obj_t *dialog;
-    lv_obj_t *opponent[3];   /* Friend, Computer, lichess AI */
+    lv_obj_t *opponent[4];   /* Friend, Computer, lichess AI, Online */
     lv_obj_t *color[3];      /* White, Random, Black: the player's colour */
     lv_obj_t *level[ENGINE_LEVEL_MAX];
     lv_obj_t *clock[4];      /* lichess clocks: 5+3, 10+0, 15+10, 30+0 */
+    lv_obj_t *rated[2];      /* online: Casual, Rated */
     lv_obj_t *start;
     lv_obj_t *cancel;
 

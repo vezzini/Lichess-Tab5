@@ -24,9 +24,13 @@ void fake_http_reply(int status, const char *body);
 void fake_http_reply_for(const char *url_part, int status, const char *body);
 
 /** The next stream whose URL contains `url_part` stays open: it delivers the
- *  lines given to fake_http_live_push as they come, until
- *  fake_http_live_close (then it returns `status`). One at a time. */
+ *  lines given to fake_http_live_push_to(url_part, ...) as they come, until
+ *  fake_http_live_close_to (then it returns `status`). Up to 4 at once, one
+ *  per URL part; opening the same part again reuses its channel. The calls
+ *  without a URL part act on the stream opened last. */
 void fake_http_live_open(const char *url_part);
+void fake_http_live_push_to(const char *url_part, const char *line);
+void fake_http_live_close_to(const char *url_part, int status);
 void fake_http_live_push(const char *line);
 void fake_http_live_close(int status);
 

@@ -22,6 +22,7 @@ typedef struct {
     char name[LICHESS_USERNAME_MAX];
     int  rating;                     /* 0 if unknown */
     int  ai_level;                   /* 1..8 for lichess's AI, else 0 */
+    char title[8];                   /* "GM", "FM", "BOT"... or "" */
 } lichess_player_t;
 
 typedef struct {

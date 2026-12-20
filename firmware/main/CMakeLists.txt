@@ -21,6 +21,8 @@ idf_component_register(
         "${SHARED}/lichess/lichess.c"
         "${SHARED}/lichess/lichess_game.c"
         "${SHARED}/lichess/lichess_session.c"
+        "${SHARED}/lichess/lichess_events.c"
+        "${SHARED}/lichess/lichess_seek.c"
         "${SHARED}/setup/token_setup.c"
         ${PIECE_IMAGES}
     INCLUDE_DIRS "." "${SHARED}" "${SHARED}/ui"

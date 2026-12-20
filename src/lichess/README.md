@@ -73,8 +73,27 @@ Tests: `tests/lichess_game_test.c`.
 
 Tests: `tests/app_ui_test.c` plays a game against a scripted lichess stream.
 
-## Next (M3)
+## M4: online play (in progress)
 
-- Step 6: the token from a browser (above) on the Tab5.
+- `lichess_events.h` (step 1): the account's event stream
+  (`GET /api/stream/event`): games starting and ending, challenges arriving,
+  cancelled or declined. It is open while signed in and reconnects after a
+  drop. lichess allows one per token, and resends every current game and
+  challenge when it opens.
+- `lichess_seek.h` (step 2): a public seek (`POST /api/board/seek`), held
+  open on a background thread. The Board API seeks rapid and classical only
+  (limit + 40 x increment >= 8 minutes). When someone accepts, lichess closes
+  the seek and the event stream announces the game (gameStart, source
+  "lobby"); the screen then follows it like an AI game.
+- New game → "Online": colour, a rapid or classical clock, Casual or Rated.
+  "Searching for an opponent" with Cancel. The clocks show titles and
+  ratings.
+
+Tests: `tests/lichess_events_test.c`, and an online game in
+`tests/app_ui_test.c`.
+
+Next: draw and takeback offers from the opponent, claiming a win when the
+opponent leaves, challenges (incoming and to a friend), Wi-Fi reconnect and
+resuming a game after a restart.
 
 After that, the event stream, seeks, puzzles, TV and cloud eval (M4–M5).

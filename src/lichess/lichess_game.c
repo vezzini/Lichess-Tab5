@@ -33,6 +33,7 @@ static void parse_player(lichess_player_t *p, const cJSON *obj)
     copy_str(p->name, sizeof(p->name), obj, "name");
     p->rating = get_int(obj, "rating", 0);
     p->ai_level = get_int(obj, "aiLevel", 0);
+    copy_str(p->title, sizeof(p->title), obj, "title");
     if (p->ai_level > 0 && !p->name[0]) snprintf(p->name, sizeof(p->name), "lichess AI level %d", p->ai_level);
 }
 

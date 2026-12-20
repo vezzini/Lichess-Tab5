@@ -490,6 +490,89 @@ static void test_leave_lichess(void)
     fake_http_live_close(200);
 }
 
+/* Online: a seek, the pairing on the event stream, a game against a person. */
+#define ONLINE_FULL \
+    "{\"id\":\"Seek0001\",\"speed\":\"rapid\",\"rated\":true,\"type\":\"gameFull\"," \
+    "\"clock\":{\"initial\":600000,\"increment\":0}," \
+    "\"white\":{\"id\":\"someone\",\"name\":\"SomeOne\",\"rating\":1612,\"title\":\"FM\"}," \
+    "\"black\":{\"id\":\"tab5tester\",\"name\":\"Tab5Tester\",\"rating\":1500},\"initialFen\":\"startpos\"," \
+    "\"state\":{\"type\":\"gameState\",\"moves\":\"\",\"wtime\":600000,\"btime\":600000," \
+    "\"winc\":0,\"binc\":0,\"status\":\"started\"}}"
+#define ONLINE_START \
+    "{\"type\":\"gameStart\",\"game\":{\"fullId\":\"Seek0001abcd\",\"gameId\":\"Seek0001\",\"color\":\"black\"," \
+    "\"source\":\"lobby\",\"speed\":\"rapid\",\"rated\":true,\"opponent\":{\"id\":\"someone\"," \
+    "\"username\":\"SomeOne\",\"rating\":1612},\"isMyTurn\":false,\"secondsLeft\":600}}"
+
+static void test_online(void)
+{
+    sign_in();
+    fake_http_reset();
+    fake_http_live_open("/api/stream/event");
+    fake_http_live_open("/api/board/seek");
+    fake_http_live_open("/game/stream/Seek0001");
+    fake_http_live_push_to("/api/stream/event", "");
+
+    tap_obj(ui->new_game);
+    tap_obj(ui->opponent[3]);
+    CHECK(disabled(ui->clock[0]) && !disabled(ui->clock[1]));   /* no blitz seeks */
+    CHECK(disabled(ui->level[0]) && !disabled(ui->color[1]) && !disabled(ui->rated[1]));
+    tap_obj(ui->color[1]);                              /* random */
+    tap_obj(ui->rated[1]);
+    run(500);
+    shot("14_online_dialog");
+    tap_obj(ui->start);
+    run(50);
+    CHECK(wait_status("Searching for an opponent\n(10+0 rated)..."));
+    CHECK(wait_request("/api/board/seek"));
+    CHECK(strcmp(fake_http_find("/api/board/seek")->body, "rated=true&time=10&increment=0&color=random") == 0);
+    CHECK(strcmp(button_text(ui->resign), "Cancel") == 0 && !disabled(ui->resign));
+    CHECK(hidden(ui->clocks) && disabled(ui->draw));
+    tap_point(centre_of("e2"));                         /* no game yet */
+    CHECK(board_view_selected(ui->board) == -1);
+    shot("15_searching");
+
+    /* Someone accepts: lichess closes the seek and announces the game. */
+    fake_http_live_close_to("/api/board/seek", 200);
+    fake_http_live_push_to("/api/stream/event", ONLINE_START);
+    CHECK(wait_request("/game/stream/Seek0001"));
+    fake_http_live_push_to("/game/stream/Seek0001", ONLINE_FULL);
+    CHECK(wait_status("SomeOne is thinking..."));
+    CHECK(board_view_flipped(ui->board));               /* we are black */
+    CHECK(strcmp(lv_label_get_text(ui->clock_name[0]), "FM SomeOne") == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_rating[0]), "1612") == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_name[1]), "Tab5Tester") == 0);
+    CHECK(strcmp(lv_label_get_text(ui->clock_rating[1]), "1500") == 0);
+    CHECK(strcmp(clock_text(0), "10:00") == 0 && strcmp(button_text(ui->resign), "Abort") == 0);
+    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4", 598000, 600000, "started", ""));
+    CHECK(wait_status("Your move (vs SomeOne)"));
+    CHECK(cell_is(0, 1, "e4"));
+    run(500);
+    shot("16_online_game");
+
+    /* The opponent resigns. */
+    fake_http_live_push_to("/game/stream/Seek0001", LG_STATE("e2e4", 598000, 600000, "resign", ",\"winner\":\"black\""));
+    fake_http_live_close_to("/game/stream/Seek0001", 200);
+    CHECK(wait_status("White resigned\n0-1"));
+    const char *pgn = saved(app_ui_game_file());
+    CHECK(strstr(pgn, "[Event \"Rated rapid game\"]") != NULL);
+    CHECK(strstr(pgn, "[Site \"https://lichess.org/Seek0001\"]") != NULL);
+    CHECK(strstr(pgn, "[White \"SomeOne\"]\n[Black \"Tab5Tester\"]\n[Result \"0-1\"]") != NULL);
+
+    /* Search again, then cancel. */
+    fake_http_live_open("/api/board/seek");
+    int before = fake_http_count();
+    new_game(3, 1, 1);
+    CHECK(wait_status("Searching for an opponent\n(10+0 rated)..."));
+    CHECK(wait_request("/api/board/seek") && fake_http_count() == before + 1);
+    tap_obj(ui->resign);
+    CHECK(status_is("No game: tap New to search again."));
+    CHECK(disabled(ui->resign));
+    fake_http_live_close_to("/api/board/seek", 200);
+    run(300);
+    CHECK(status_is("No game: tap New to search again."));   /* a closed seek after Cancel changes nothing */
+    new_game(0, 0, 1);                                  /* back to a friend */
+}
+
 /* The lichess account box: a browser sets the token while it is open. */
 static const char *label(lv_obj_t *l) { return lv_label_get_text(l); }
 static bool account_saved(void) { return strncmp(label(ui->account_state), "Saved:", 6) == 0; }
@@ -566,6 +649,7 @@ int main(void)
     test_lichess_needs_sign_in();
     test_vs_lichess();
     test_leave_lichess();
+    test_online();
     test_account_box();
 
     char cmd[600];

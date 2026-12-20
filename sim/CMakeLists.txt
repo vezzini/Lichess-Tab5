@@ -68,7 +68,8 @@ target_link_libraries(engine PUBLIC chess_core hal_http_sim pthread)
 # lichess.org API client over the HTTP HAL. The library leaves the HAL open:
 # the app links the libcurl one, the tests a fake (tests/fake_http.c).
 add_library(lichess STATIC ${SHARED}/lichess/lichess.c ${SHARED}/lichess/lichess_game.c
-                           ${SHARED}/lichess/lichess_session.c)
+                           ${SHARED}/lichess/lichess_session.c ${SHARED}/lichess/lichess_events.c
+                           ${SHARED}/lichess/lichess_seek.c)
 target_include_directories(lichess PUBLIC ${SHARED})
 target_compile_options(lichess PRIVATE -Wall -Wextra)
 target_link_libraries(lichess PUBLIC cjson chess_core pthread)
@@ -148,6 +149,14 @@ target_include_directories(lichess_game_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_compile_options(lichess_game_test PRIVATE -Wall -Wextra)
 target_link_libraries(lichess_game_test PRIVATE lichess)
 add_test(NAME lichess_game COMMAND lichess_game_test)
+
+add_executable(lichess_events_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/lichess_events_test.c
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                                   ${SHARED}/net/line_buffer.c)
+target_include_directories(lichess_events_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(lichess_events_test PRIVATE -Wall -Wextra)
+target_link_libraries(lichess_events_test PRIVATE lichess)
+add_test(NAME lichess_events COMMAND lichess_events_test)
 
 add_executable(token_setup_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/token_setup_test.c
                                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c

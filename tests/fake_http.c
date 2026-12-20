@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 
-typedef struct { int status; char key[64]; bool used, live; char body[8192]; } reply_t;
+typedef struct { int status; char key[64]; bool used; int live; char body[8192]; } reply_t;   /* live: channel + 1 */
 
 /* The session tests call in from two threads at once. */
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -16,17 +16,25 @@ static int s_queued;
 static fake_http_request_t s_requests[FAKE_HTTP_MAX];
 static int s_count;
 
-/* The live stream: lines pushed while it is open, and how it ends. */
+/* Live streams (one per URL part): lines pushed while open, and how they end. */
 #define LIVE_LINES 32
-static char s_live[LIVE_LINES][4096];
-static int s_live_head, s_live_count;
-static bool s_live_closed;
-static int s_live_status;
+#define LIVE_MAX   4
+typedef struct {
+    char key[64];
+    char lines[LIVE_LINES][4096];
+    int head, count;
+    bool closed;
+    int status;
+} live_t;
+static live_t s_live[LIVE_MAX];
+static int s_last_live = -1;           /* for the calls without a URL part */
 
 void fake_http_reset(void)
 {
     pthread_mutex_lock(&s_lock);
     s_queued = s_count = 0;
+    memset(s_live, 0, sizeof(s_live));
+    s_last_live = -1;
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -39,40 +47,68 @@ void fake_http_reply_for(const char *url_part, int status, const char *body)
         r->used = false;
         snprintf(r->key, sizeof(r->key), "%s", url_part ? url_part : "");
         snprintf(r->body, sizeof(r->body), "%s", body ? body : "");
-        r->live = false;
+        r->live = 0;
     }
     pthread_mutex_unlock(&s_lock);
+}
+
+static live_t *channel(const char *url_part)
+{
+    if (!url_part) return s_last_live >= 0 ? &s_live[s_last_live] : NULL;
+    for (int i = 0; i < LIVE_MAX; i++)
+        if (strcmp(s_live[i].key, url_part) == 0) return &s_live[i];
+    return NULL;
 }
 
 void fake_http_live_open(const char *url_part)
 {
+    pthread_mutex_lock(&s_lock);
+    int c = -1;
+    for (int i = 0; i < LIVE_MAX && c < 0; i++)
+        if (strcmp(s_live[i].key, url_part) == 0) c = i;          /* reopened: same channel */
+    for (int i = 0; i < LIVE_MAX && c < 0; i++)
+        if (!s_live[i].key[0]) c = i;
+    if (c >= 0) {
+        live_t *l = &s_live[c];
+        snprintf(l->key, sizeof(l->key), "%s", url_part);
+        l->head = l->count = 0;
+        l->closed = false;
+        s_last_live = c;
+    }
+    pthread_mutex_unlock(&s_lock);
+    if (c < 0) return;
     fake_http_reply_for(url_part, 200, "");
     pthread_mutex_lock(&s_lock);
-    s_replies[s_queued - 1].live = true;
-    s_live_head = s_live_count = 0;
-    s_live_closed = false;
+    s_replies[s_queued - 1].live = c + 1;
     pthread_mutex_unlock(&s_lock);
 }
 
-void fake_http_live_push(const char *line)
+void fake_http_live_push_to(const char *url_part, const char *line)
 {
     pthread_mutex_lock(&s_lock);
-    if (s_live_count < LIVE_LINES) {
-        snprintf(s_live[(s_live_head + s_live_count) % LIVE_LINES], sizeof(s_live[0]), "%s", line);
-        s_live_count++;
+    live_t *l = channel(url_part);
+    if (l && l->count < LIVE_LINES) {
+        snprintf(l->lines[(l->head + l->count) % LIVE_LINES], sizeof(l->lines[0]), "%s", line);
+        l->count++;
     }
     pthread_mutex_unlock(&s_lock);
 }
 
-void fake_http_live_close(int status)
+void fake_http_live_close_to(const char *url_part, int status)
 {
     pthread_mutex_lock(&s_lock);
-    s_live_closed = true;
-    s_live_status = status;
+    live_t *l = channel(url_part);
+    if (l) {
+        l->closed = true;
+        l->status = status;
+    }
     pthread_mutex_unlock(&s_lock);
 }
 
 void fake_http_reply(int status, const char *body) { fake_http_reply_for(NULL, status, body); }
+
+void fake_http_live_push(const char *line) { fake_http_live_push_to(NULL, line); }
+void fake_http_live_close(int status) { fake_http_live_close_to(NULL, status); }
 
 int fake_http_count(void)
 {
@@ -101,7 +137,7 @@ const fake_http_request_t *fake_http_find(const char *url_part)
 }
 
 static int take(const char *method, const char *url, const char *bearer_token, const char *content_type,
-                const char *body, char *out, size_t out_len, bool *live)
+                const char *body, char *out, size_t out_len, int *live)
 {
     pthread_mutex_lock(&s_lock);
     if (s_count < FAKE_HTTP_MAX) {
@@ -136,21 +172,21 @@ int hal_http_request(const char *method, const char *url, const char *bearer_tok
 }
 
 /* Deliver pushed lines until the test closes the stream or the client stops. */
-static int live_stream(hal_http_line_cb cb, void *user)
+static int live_stream(live_t *l, hal_http_line_cb cb, void *user)
 {
     char *line = malloc(4096);
     int status = 200;
     for (;;) {
         bool have = false, closed;
         pthread_mutex_lock(&s_lock);
-        if (s_live_count > 0) {
-            snprintf(line, 4096, "%s", s_live[s_live_head]);
-            s_live_head = (s_live_head + 1) % LIVE_LINES;
-            s_live_count--;
+        if (l->count > 0) {
+            snprintf(line, 4096, "%s", l->lines[l->head]);
+            l->head = (l->head + 1) % LIVE_LINES;
+            l->count--;
             have = true;
         }
-        closed = s_live_closed;
-        status = s_live_status;
+        closed = l->closed;
+        status = l->status;
         pthread_mutex_unlock(&s_lock);
         if (have) {
             if (!cb(line, strlen(line), user)) { status = 200; break; }
@@ -179,12 +215,12 @@ int hal_http_stream_lines(const char *method, const char *url, const char *beare
 {
     (void)idle_timeout_ms;
     char *out = malloc(8192), *line = malloc(8192);
-    bool live = false;
+    int live = 0;
     int status = out && line ? take(method, url, bearer_token, content_type, body, out, 8192, &live) : -1;
     if (live) {
         free(out);
         free(line);
-        return live_stream(cb, user);
+        return live_stream(&s_live[live - 1], cb, user);
     }
     if (status >= 0) {
         line_buffer_t lb;
