@@ -215,6 +215,8 @@ Task layout (FreeRTOS):
 | M5 | Lichess extras | Puzzles, TV, cloud-eval hints, eval bar, game review | 2 w |
 | M6 | Polish & hardening | Sounds, themes, battery/sleep, OTA updates, crash logging (no secure boot, flash or NVS encryption) | 1–2 w |
 
+Status (2026-12-21): all six milestones are done and tested on a Tab5. M6 finished with release 0.6.2, the first release installed over the air from signed GitHub releases.
+
 ## 9. Risks and mitigations
 
 - **Third-party Stockfish endpoints disappear or throttle:** the `EngineProvider` abstraction lets you fall back to a self-hosted container (Docker Stockfish wrapper on a Pi or VPS).

@@ -72,6 +72,7 @@ nav .btn{min-height:40px;padding:0 14px}
       <p class="lead">Lichess-Tab5 is a free, open-source, native chess client for the M5Stack Tab5. Play lichess's AI, real opponents and puzzles, watch Lichess TV, and play Stockfish or a friend offline, all from a device that does nothing but chess.</p>
       <div class="cta">
         <a class="btn pri" href="#install">Install it</a>
+        <a class="btn" href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.6.2">Download 0.6.2</a>
         <a class="btn gh-link" href="https://github.com/vezzini/Lichess-Tab5">View on GitHub</a>
         <button class="btn don donate-open" type="button">♥ Donate</button>
       </div>
@@ -150,7 +151,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="features">
   <div class="wrap">
     <h2>What it does today</h2>
-    <p>Milestones M0 to M5 are done and tested on a Tab5 (board v3). M6, the polish round, is nearly done: sounds, board themes, battery and sleep, crash reports and signed updates over Wi-Fi all run on the Tab5. A final test round is left.</p>
+    <p>All six milestones, M0 to M6, are done and tested on a Tab5 (board v3). <a href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.6.2">Release 0.6.2</a> is the finished version: flash it once over USB (step 4), and later releases install from the menu.</p>
     <div class="feat" id="featGrid"></div>
   </div>
 </section>
@@ -217,7 +218,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="install">
   <div class="wrap">
     <h2>Installation, step by step</h2>
-    <p>The easiest way is to flash a signed release once over USB: after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
+    <p>The easiest way is to flash a signed release once over USB (the current one is <a href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.6.2">0.6.2</a>): after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
     <div class="pick">
       <a href="#s-ci"><b>Flash a release</b><span>Any OS with Python, no toolchain; updates over Wi-Fi afterwards. Steps 1, 4, 6, 7, 8.</span></a>
       <a href="#s-build"><b>Build and flash</b><span>Linux, or Windows with WSL. Steps 1, 2, 3, 6, 7.</span></a>
@@ -399,7 +400,7 @@ riscv32-esp-elf-gdb -ex "target extended-remote :3333" -ex "mon reset halt" \
 </style>
 <section id="roadmap">
   <div class="wrap">
-    <h2>Five of six milestones done</h2>
+    <h2>All six milestones done</h2>
     <p>Each milestone was built, unit-tested in the simulator and tried on a real Tab5.</p>
     <div class="roadmap" id="roadmapList"></div>
   </div>
@@ -448,7 +449,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 12p
       <p>All of Lichess-Tab5's code (firmware, simulator, tests, build setup, CI) and this website were written with agentic coding: AI coding agents wrote and changed the code, ran the builds and tests and fixed the failures. The maintainer set the plan and the architecture, reviewed every step and tested on real hardware.</p>
       <div class="num">
         <div><b>6</b><span>milestones planned</span></div>
-        <div><b>5</b><span>done and tested on a Tab5</span></div>
+        <div><b>6</b><span>done and tested on a Tab5</span></div>
         <div><b>16</b><span>test suites in CI</span></div>
       </div>
       <p class="note">The logo was also made with AI. The Tab5 in the hero picture is a rendering based on the real device's proportions, and the Tab5 picture in the hardware section combines an M5Stack product photo with a real screenshot. The screenshots are not AI images; they come from the app itself.</p>
@@ -532,11 +533,10 @@ const F=[
 ['Battery and sleep','Battery level beside the menu button, with a bolt while charging. The screen dims after 2 minutes and turns off after 5, but never during a lichess game. Power off from the menu.','M6'],
 ['Updates over Wi-Fi','Menu → Updates installs the latest release from GitHub. Releases are signed, and a version that fails to start goes back to the one before.','M6'],
 ['Crash reports','After a crash the Tab5 says so at the next start and keeps a report in crash.log for a bug report.','M6'],
-['Coming next','A final round of tests on the Tab5 to close M6.','M6',1],
 ];
 $('#featGrid').innerHTML=F.map(f=>`<div><b>${f[0]}</b><span>${f[1]}</span><br><em class="${f[3]?'plan':''}">${f[3]?'Planned · ':'Done · '}${f[2]}</em></div>`).join('');
 
-const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through stockfish.online',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, crash reports and signed OTA updates done; final device test left',0]];
+const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through stockfish.online',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, crash reports, signed OTA updates; release 0.6.2',1]];
 $('#roadmapList').innerHTML=R.map(r=>`<div class="rm"><b>${r[0]}</b><strong>${r[1]}</strong><span>${r[2]}</span><i class="${r[3]?'':'next'}">${r[3]?'Done':'Next'}</i></div>`).join('');
 
 const L=[
