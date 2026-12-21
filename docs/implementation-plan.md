@@ -213,7 +213,7 @@ Task layout (FreeRTOS):
 | M3 | Lichess login + play vs AI | Token provisioning, challenge AI, NDJSON game stream, moves, clocks, resign/draw | 1–2 w |
 | M4 | Online play | Seek / challenge friends, event stream, reconnect and resync after a Wi-Fi drop | 1–2 w |
 | M5 | Lichess extras | Puzzles, TV, cloud-eval hints, eval bar, game review | 2 w |
-| M6 | Polish & hardening | Sounds, themes, battery/sleep, OTA updates, secure boot + flash encryption, crash logging | 1–2 w |
+| M6 | Polish & hardening | Sounds, themes, battery/sleep, OTA updates, crash logging (no secure boot or flash encryption) | 1–2 w |
 
 ## 9. Risks and mitigations
 
@@ -222,7 +222,7 @@ Task layout (FreeRTOS):
 - **Touch / display IC variants:** detect the panel at boot via the BSP and pin the M5GFX/BSP versions.
 - **Memory:** keep TLS buffers in internal RAM where required and everything else in PSRAM. Two concurrent TLS sessions is the realistic maximum.
 - **Lichess ToS / naming:** don't call the product "lichess". Credit lichess and the asset licenses (cburnett pieces are CC BY-SA). Never store the user's password; use only a token/OAuth.
-- **Security (RED 3.3 / EN 18031 if ever sold):** token in encrypted NVS, secure boot v2, flash encryption, signed OTA, TLS certificate validation, and no debug console in release builds.
+- **Security (RED 3.3 / EN 18031 if ever sold):** token in encrypted NVS, signed OTA, TLS certificate validation, and no debug console in release builds. Secure boot and flash encryption are left out of the plan.
 
 ## 10. Next steps
 

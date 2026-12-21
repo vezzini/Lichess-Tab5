@@ -191,5 +191,5 @@ eval bar on, reviewing a saved game, and the Wi-Fi settings. Switching the
 Tab5 off with the power button while on USB gives a few watchdog restarts
 instead; that is the Tab5's power circuit, not the app.
 
-Next: M6, hardening (flash encryption, eFuses).
+Next: M6, polish and hardening (no secure boot or flash encryption).
 
