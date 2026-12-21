@@ -1013,6 +1013,72 @@ static void test_analysis(void)
     CHECK(wait_until(menu_closed) && hidden(ui->eval_bar));
 }
 
+static bool status_starts(const char *prefix)
+{
+    return strncmp(lv_label_get_text(ui->status), prefix, strlen(prefix)) == 0;
+}
+static bool best_shown(void) { return strstr(lv_label_get_text(ui->status), "Best move: e4") != NULL; }
+
+static void test_review(void)
+{
+    /* A short game, saved when it ends. */
+    new_game(0, 0, 1);
+    play("f2f3");
+    play("e7e5");
+    play("g2g4");
+    play("d8h4");
+    CHECK(cc_status(ui->game) == CC_CHECKMATE);
+    char saved[64];
+    snprintf(saved, sizeof(saved), "%s", lv_label_get_text(ui->saved));   /* "Saved as game-NNNN.pgn" */
+    CHECK(strncmp(saved, "Saved as game-", 14) == 0);
+
+    /* The menu lists it first; a tap opens it at the start. */
+    open_menu();
+    if (!ui->menu) return;
+    tap_obj(ui->menu_games);
+    CHECK(wait_until(menu_closed) && ui->games != NULL);
+    if (!ui->games || !ui->games_item[0]) return;
+    run(200);
+    shot("30_saved_games");
+    tap_obj(ui->games_item[0]);
+    run(100);
+    CHECK(ui->games == NULL);
+    CHECK(status_is("White vs Black, 0-1\nStart: 2 moves. Step through with the arrows."));
+    CHECK(strcmp(lv_label_get_text(ui->saved), saved + 9) != 0 &&
+          strstr(lv_label_get_text(ui->saved), saved + 9) != NULL);           /* "game-NNNN.pgn, <date>" */
+    CHECK(cc_ply_count(ui->game) == 0 && cell_is(1, 2, "Qh4#"));             /* the whole game is listed */
+    CHECK(!hidden(ui->nav) && disabled(ui->nav_back) && !disabled(ui->nav_next));
+    CHECK(hidden(ui->undo) && strcmp(button_text(ui->draw), "Best move") == 0);
+    tap_point(centre_of("e2"));                                              /* only to look at */
+    CHECK(board_view_selected(ui->board) == -1);
+
+    /* Forward, to the end, a tap on a move, back to the start. */
+    tap_obj(ui->nav_next);
+    CHECK(status_is("White vs Black, 0-1\n1. f3 (move 1 of 4)") && cc_ply_count(ui->game) == 1);
+    tap_obj(ui->nav_last);
+    CHECK(status_is("White vs Black, 0-1\n2... Qh4# (move 4 of 4)") && cc_status(ui->game) == CC_CHECKMATE);
+    CHECK(disabled(ui->nav_next) && disabled(ui->draw));                     /* no best move after mate */
+    run(200);
+    shot("31_review");
+    tap_obj(lv_obj_get_child(lv_obj_get_child(ui->moves, 0), 2));            /* 1... e5 */
+    CHECK(status_is("White vs Black, 0-1\n1... e5 (move 2 of 4)") && cc_ply_count(ui->game) == 2);
+    tap_obj(ui->nav_back);
+    tap_obj(ui->nav_first);
+    CHECK(status_starts("White vs Black, 0-1\nStart") && cc_ply_count(ui->game) == 0);
+
+    /* The best move, as in a game. */
+    fake_http_reset();
+    fake_http_reply_for("/api/cloud-eval", 200, CLOUD_START);
+    tap_obj(ui->draw);
+    CHECK(wait_until(best_shown));
+    CHECK(status_is("White vs Black, 0-1\nStart: 2 moves. Step through with the arrows.\n"
+                    "Best move: e4 (lichess cloud, depth 22)."));
+
+    /* A new game ends the review; nothing is saved for it. */
+    new_game(0, 0, 1);
+    CHECK(hidden(ui->nav) && status_is("White to move") && strcmp(lv_label_get_text(ui->saved), "") == 0);
+}
+
 static void test_puzzle(void)
 {
     /* The puzzle of the day. */
@@ -1245,6 +1311,7 @@ int main(void)
     test_puzzle();
     test_tv();
     test_analysis();
+    test_review();
     test_wifi();
     test_account_box();
 

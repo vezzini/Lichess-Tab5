@@ -81,6 +81,19 @@ int main(void)
     CHECK(game_store_save(g, NULL, c));
     CHECK(strcmp(c, "game-0010.pgn") == 0);
 
+    /* The list, newest first, and reading a game back. */
+    char names[3][GAME_STORE_NAME_MAX];
+    CHECK(game_store_list(names, 3) == 3);
+    CHECK(strcmp(names[0], "game-0010.pgn") == 0 && strcmp(names[1], "game-0009.pgn") == 0 &&
+          strcmp(names[2], "game-0002.pgn") == 0);
+    CHECK(game_store_list(names, 2) == 2 && strcmp(names[1], "game-0009.pgn") == 0);
+    char all[8][GAME_STORE_NAME_MAX];
+    CHECK(game_store_list(all, 8) == 4 && strcmp(all[3], "game-0001.pgn") == 0);   /* no .tmp files */
+    char text[2048];
+    CHECK(game_store_read("game-0001.pgn", text, sizeof(text)) && strstr(text, "Qh4# 0-1") != NULL);
+    CHECK(!game_store_read("game-0001.pgn", text, 20));      /* does not fit */
+    CHECK(!game_store_read("game-0077.pgn", text, sizeof(text)));
+
     cc_free(g);
     char cmd[600];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);

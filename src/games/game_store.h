@@ -22,6 +22,14 @@ bool game_store_save(const cc_game_t *g, const cc_pgn_tags_t *tags, char name[GA
 /** Full path of a saved game, for reading it back. */
 void game_store_path(const char *name, char *out, size_t len);
 
+/** The saved games, newest (highest number) first: up to `max` names into
+ *  `names`. Returns how many. */
+int game_store_list(char names[][GAME_STORE_NAME_MAX], int max);
+
+/** Read a saved game's PGN into `out` (NUL-terminated). False if it cannot
+ *  be read or does not fit. */
+bool game_store_read(const char *name, char *out, size_t len);
+
 #ifdef __cplusplus
 }
 #endif

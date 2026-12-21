@@ -279,9 +279,67 @@ static void test_pgn_line_wrap(void)
     cc_free(g);
 }
 
+static void test_san_moves(void)
+{
+    cc_game_t *g = cc_new();
+    char san[CC_SAN_MAX];
+    CHECK(cc_move_san(g, "e4", san, sizeof(san)) && strcmp(san, "e4") == 0);
+    CHECK(cc_move_san(g, "e5!", NULL, 0));                 /* annotations are ignored */
+    CHECK(cc_move_san(g, "Nf3", NULL, 0) && cc_move_san(g, "Nc6", NULL, 0));
+    CHECK(cc_move_san(g, "Bc4", NULL, 0) && cc_move_san(g, "Nf6?!", NULL, 0));
+    CHECK(cc_move_san(g, "0-0", san, sizeof(san)) && strcmp(san, "O-O") == 0);   /* zeros too */
+    CHECK(!cc_move_san(g, "Qd4", NULL, 0));                /* no queen gets there */
+    CHECK(!cc_move_san(g, "e9", NULL, 0) && !cc_move_san(g, "", NULL, 0) && !cc_move_san(g, "xyz", NULL, 0));
+    CHECK(cc_ply_count(g) == 7);
+    cc_free(g);
+}
+
+static void test_pgn_import(void)
+{
+    cc_game_t *g = cc_new(), *back = cc_new();
+    cc_pgn_info_t info;
+    char err[96];
+
+    /* A saved game reads back to the same moves and tags. */
+    const char *uci[] = { "e2e4","e7e5","g1f3","b8c6","f1b5","a7a6","b5a4","g8f6","e1g1","f8e7" };
+    for (size_t i = 0; i < sizeof(uci) / sizeof(uci[0]); i++) CHECK(cc_move_uci(g, uci[i], NULL, 0));
+    cc_pgn_tags_t tags = { "Casual", "Lichess-Tab5", "2026.12.20", "-", "vezzini", "lichess AI level 3", "1-0" };
+    char pgn[2048];
+    cc_export_pgn(g, &tags, pgn, sizeof(pgn));
+    CHECK(cc_import_pgn(back, pgn, &info, err, sizeof(err)));
+    CHECK(cc_ply_count(back) == 10 && strcmp(cc_san_at(back, 8), "O-O") == 0);
+    CHECK(strcmp(info.white, "vezzini") == 0 && strcmp(info.black, "lichess AI level 3") == 0);
+    CHECK(strcmp(info.result, "1-0") == 0 && strcmp(info.date, "2026.12.20") == 0 && strcmp(info.event, "Casual") == 0);
+
+    /* From a FEN, black to move. */
+    CHECK(cc_set_fen(g, "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"));
+    CHECK(cc_move_uci(g, "a7a6", NULL, 0) && cc_move_uci(g, "b5a4", NULL, 0));
+    cc_export_pgn(g, NULL, pgn, sizeof(pgn));
+    CHECK(cc_import_pgn(back, pgn, NULL, err, sizeof(err)));
+    CHECK(cc_ply_count(back) == 2 && cc_move_number_of(back, 0) == 3 && cc_side_to_move(back) == CC_BLACK);
+
+    /* Written by hand: comments, variations, NAGs, "12.e4", escapes; only the first game. */
+    CHECK(cc_import_pgn(back,
+        "[Event \"A \\\"quoted\\\" one\"]\n[White \"W\"]\n\n"
+        "1.e4 {best by test} e5 2. Nf3 $1 (2. f4 exf4) Nc6 ; a comment\n"
+        "3. Bb5 a6 1/2-1/2\n\n[Event \"next\"]\n\n1. d4 *\n", &info, err, sizeof(err)));
+    CHECK(cc_ply_count(back) == 6 && strcmp(cc_san_at(back, 4), "Bb5") == 0);
+    CHECK(strcmp(info.event, "A \"quoted\" one") == 0 && strcmp(info.black, "") == 0);
+
+    /* A bad move: the moves up to it, and why. */
+    CHECK(!cc_import_pgn(back, "1. e4 e5 2. Ke3 *", NULL, err, sizeof(err)));
+    CHECK(cc_ply_count(back) == 2 && strcmp(err, "move 2: \"Ke3\" is not a legal move") == 0);
+    CHECK(!cc_import_pgn(back, "[FEN \"not a fen\"]\n\n*", NULL, err, sizeof(err)));
+    CHECK(strcmp(err, "the FEN tag is not valid") == 0);
+    cc_free(g);
+    cc_free(back);
+}
+
 int main(void)
 {
     test_start_and_basic_moves();
+    test_san_moves();
+    test_pgn_import();
     test_scholars_mate_and_pgn();
     test_castling();
     test_promotion_and_en_passant();

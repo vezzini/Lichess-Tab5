@@ -15,6 +15,7 @@
 #include "setup/token_setup.h"
 #include "setup/wifi_setup.h"
 #include <stdint.h>
+#include <stdlib.h>
 #include <strings.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,7 +54,7 @@
 #define FONT         (&lv_font_montserrat_28)
 
 /* The first OPPONENTS are the new-game dialog's opponents, in its order. */
-typedef enum { MODE_FRIEND, MODE_COMPUTER, MODE_LICHESS, MODE_ONLINE, MODE_PUZZLE, MODE_TV } game_mode_t;
+typedef enum { MODE_FRIEND, MODE_COMPUTER, MODE_LICHESS, MODE_ONLINE, MODE_PUZZLE, MODE_TV, MODE_REVIEW } game_mode_t;
 #define OPPONENTS 4
 typedef enum { PICK_WHITE, PICK_RANDOM, PICK_BLACK } color_pick_t;
 
@@ -134,9 +135,19 @@ static char s_an_fen[ENGINE_EVAL_FEN_MAX];  /* the position the hint and eval ar
 static char s_an_asked[ENGINE_EVAL_FEN_MAX];/* the position asked about last */
 static engine_eval_result_t s_an;           /* the answer for s_an_fen, if s_an_have */
 static bool s_an_have;
+static uint32_t s_an_at;                    /* when s_an came (a failure is asked again later) */
+#define ANALYSIS_RETRY_MS 10000
 static bool s_hint_wanted;                  /* Hint tapped: show it when the answer comes */
 static char s_hint_text[160];               /* the hint, or why there is none, "" if none */
 static float s_bar_white = 0.5f;            /* the eval bar: white's share */
+/* Reviewing a saved game (MODE_REVIEW): the whole game, and the position
+ * on the board (s_ui.game) after s_rv_ply of its moves. */
+#define REVIEW_PGN_MAX (32 * 1024)
+static cc_game_t *s_rv_full;
+static int s_rv_ply;
+static cc_pgn_info_t s_rv_info;
+static char s_rv_name[GAME_STORE_NAME_MAX];
+static char s_rv_err[100];                  /* the PGN did not read to the end: why */
 /* The bar under the move list: an offer from the opponent, ours, or that the
  * opponent left (with lichess's countdown to claiming the win). */
 typedef enum { OFFER_NONE, OFFER_GONE, OFFER_TAKEBACK, OFFER_DRAW, OFFER_MY_TAKEBACK, OFFER_MY_DRAW } offer_t;
@@ -165,6 +176,7 @@ static void update_offer(void);
 static void poll_puzzle(void);
 static void poll_tv(void);
 static void poll_analysis(void);
+static void move_cell_clicked(lv_event_t *e);
 static void poll_wifi(void);
 static void menu_button_clicked(lv_event_t *e);
 static void close_challenge_box(void);
@@ -183,6 +195,8 @@ static lv_obj_t *move_label(lv_obj_t *row, int32_t width, uint32_t color)
     lv_obj_set_style_pad_ver(l, 2, 0);
     lv_obj_set_style_radius(l, 4, 0);
     lv_label_set_text(l, "");
+    lv_obj_add_flag(l, LV_OBJ_FLAG_CLICKABLE);              /* review: jump to that move */
+    lv_obj_add_event_cb(l, move_cell_clicked, LV_EVENT_CLICKED, NULL);
     return l;
 }
 
@@ -215,8 +229,9 @@ static void sync_moves_from(bool all)
         lv_obj_set_style_bg_opa(s_current, LV_OPA_TRANSP, 0);
         s_current = NULL;
     }
-    int n = cc_ply_count(s_ui.game);
-    bool black_first = (cc_side_to_move(s_ui.game) == CC_BLACK) == (n % 2 == 0);
+    cc_game_t *lg = s_mode == MODE_REVIEW && s_rv_full ? s_rv_full : s_ui.game;   /* review: the whole game */
+    int n = cc_ply_count(lg);
+    bool black_first = (cc_side_to_move(lg) == CC_BLACK) == (n % 2 == 0);
     int skip = black_first ? 1 : 0;              /* cells before the first move */
     int rows = n ? (n + skip + 1) / 2 : 0;
     while ((int)lv_obj_get_child_count(s_ui.moves) > rows) lv_obj_delete(lv_obj_get_child(s_ui.moves, -1));
@@ -225,13 +240,14 @@ static void sync_moves_from(bool all)
     for (int r = all ? 0 : rows >= 2 ? rows - 2 : 0; r < rows; r++) {
         lv_obj_t *row = lv_obj_get_child(s_ui.moves, r);
         int w = 2 * r - skip, b = w + 1;         /* the plies in this row; w is -1 in a "..." row */
-        lv_label_set_text_fmt(lv_obj_get_child(row, 0), "%d.", cc_move_number_of(s_ui.game, b));
-        lv_label_set_text(lv_obj_get_child(row, 1), w >= 0 ? cc_san_at(s_ui.game, w) : "...");
-        lv_label_set_text(lv_obj_get_child(row, 2), b < n ? cc_san_at(s_ui.game, b) : "");
+        lv_label_set_text_fmt(lv_obj_get_child(row, 0), "%d.", cc_move_number_of(lg, b));
+        lv_label_set_text(lv_obj_get_child(row, 1), w >= 0 ? cc_san_at(lg, w) : "...");
+        lv_label_set_text(lv_obj_get_child(row, 2), b < n ? cc_san_at(lg, b) : "");
     }
-    if (n > 0) {
-        lv_obj_t *last = lv_obj_get_child(s_ui.moves, rows - 1);
-        s_current = lv_obj_get_child(last, 1 + (n - 1 + skip) % 2);
+    int cur = s_mode == MODE_REVIEW ? s_rv_ply : n;    /* the move last played on the board */
+    if (cur > 0) {
+        lv_obj_t *last = lv_obj_get_child(s_ui.moves, (cur - 1 + skip) / 2);
+        s_current = lv_obj_get_child(last, 1 + (cur - 1 + skip) % 2);
         lv_obj_set_style_bg_color(s_current, lv_color_hex(CURRENT_BG), 0);
         lv_obj_set_style_bg_opa(s_current, LV_OPA_COVER, 0);
         lv_obj_update_layout(s_ui.moves);
@@ -344,7 +360,7 @@ static bool board_game_unsaved(void)
 
 static void save_game(void)
 {
-    if (s_mode != MODE_PUZZLE && s_mode != MODE_TV) save_game_as(NULL);   /* puzzles and TV are not kept */
+    if (s_mode == MODE_FRIEND || s_mode == MODE_COMPUTER || on_lichess()) save_game_as(NULL);   /* games only */
 }
 
 /* ---- the computer's moves ----------------------------------------------- */
@@ -1188,7 +1204,10 @@ static void poll_tv(void)
 
 /* ---- analysis: the eval bar and hints ------------------------------------ */
 
-static bool analysis_allowed(void) { return s_mode == MODE_FRIEND || s_mode == MODE_COMPUTER; }
+static bool analysis_allowed(void)
+{
+    return s_mode == MODE_FRIEND || s_mode == MODE_COMPUTER || s_mode == MODE_REVIEW;   /* never lichess games */
+}
 
 /* "+0.3", "-1.2", "+12", "#3", "#-2" (white's side). */
 static void eval_text(const engine_move_t *m, char *out, size_t len)
@@ -1251,10 +1270,11 @@ static void show_hint(void)
     else snprintf(san, sizeof(san), "%s", u);
     board_view_set_hint(s_ui.board, CC_SQ(u[0] - 'a', u[1] - '1'), CC_SQ(u[2] - 'a', u[3] - '1'));
     const char *src = s_an.move.source ? s_an.move.source : "the engine";
+    const char *what = s_mode == MODE_REVIEW ? "Best move" : "Hint";
     if (s_an.move.depth > 0)
-        snprintf(s_hint_text, sizeof(s_hint_text), "Hint: %s (%s, depth %d).", san, src, s_an.move.depth);
+        snprintf(s_hint_text, sizeof(s_hint_text), "%s: %s (%s, depth %d).", what, san, src, s_an.move.depth);
     else
-        snprintf(s_hint_text, sizeof(s_hint_text), "Hint: %s (%s).", san, src);
+        snprintf(s_hint_text, sizeof(s_hint_text), "%s: %s (%s).", what, san, src);
 }
 
 static void clear_hint(void)
@@ -1287,7 +1307,13 @@ static void poll_analysis(void)
         changed = true;
         if (had_hint) update_panel();
     }
-    bool want = (s_evalbar_on || s_hint_wanted) && cc_status(s_ui.game) == CC_ONGOING;
+    /* Offline (at boot, say) nothing is asked: that would only fail, and
+     * Stockfish's first service would be skipped for minutes after. */
+    bool want = (s_evalbar_on || s_hint_wanted) && cc_status(s_ui.game) == CC_ONGOING && hal_wifi_connected();
+    if (s_an_have && !s_an.ok && s_evalbar_on && lv_tick_elaps(s_an_at) > ANALYSIS_RETRY_MS) {
+        s_an_have = false;                          /* the bar asks again */
+        s_an_asked[0] = '\0';
+    }
     if (want && !s_an_have && strcmp(fen, s_an_asked) != 0) {
         snprintf(s_an_asked, sizeof(s_an_asked), "%s", fen);
         if (!engine_eval_ask(&s_analysis, fen, ANALYSIS_DEPTH)) s_an_asked[0] = '\0';   /* again next time */
@@ -1296,6 +1322,7 @@ static void poll_analysis(void)
     if (engine_eval_poll(&r) && strcmp(r.fen, s_an_fen) == 0) {
         s_an = r;
         s_an_have = true;
+        s_an_at = lv_tick_get();
         changed = true;
         if (s_hint_wanted) {
             s_hint_wanted = false;
@@ -1309,11 +1336,14 @@ static void poll_analysis(void)
 static void hint_clicked(void)
 {
     if (!analysis_allowed() || cc_status(s_ui.game) != CC_ONGOING) return;
-    if (s_an_have) {
+    if (!s_an_have && !hal_wifi_connected()) {
+        snprintf(s_hint_text, sizeof(s_hint_text), "%s: no network.", s_mode == MODE_REVIEW ? "No best move" : "No hint");
+    } else if (s_an_have) {
         show_hint();
     } else {
         s_hint_wanted = true;
-        snprintf(s_hint_text, sizeof(s_hint_text), "Looking for a hint...");
+        snprintf(s_hint_text, sizeof(s_hint_text), "%s", s_mode == MODE_REVIEW ? "Looking for the best move..."
+                                                                                : "Looking for a hint...");
     }
     update_panel();
     poll_analysis();
@@ -1328,10 +1358,91 @@ static void set_evalbar(bool on)
     poll_analysis();
 }
 
+/* ---- reviewing a saved game ---------------------------------------------- */
+
+static void update_review_panel(void)
+{
+    int total = cc_ply_count(s_rv_full);
+    const char *res = s_rv_info.result[0] && strcmp(s_rv_info.result, "*") != 0 ? s_rv_info.result : "unfinished";
+    char line2[140];
+    if (s_rv_err[0]) {
+        snprintf(line2, sizeof(line2), "Could not read it all: %s", s_rv_err);
+    } else if (s_rv_ply == 0) {
+        snprintf(line2, sizeof(line2), "Start: %d moves. Step through with the arrows.", (total + 1) / 2);
+    } else {
+        int i = s_rv_ply - 1;
+        bool white = (cc_side_to_move(s_ui.game) == CC_BLACK);    /* the move just played was white's */
+        snprintf(line2, sizeof(line2), "%d%s %s (move %d of %d)", cc_move_number_of(s_rv_full, i),
+                 white ? "." : "...", cc_san_at(s_rv_full, i), s_rv_ply, total);
+    }
+    char text[400];
+    snprintf(text, sizeof(text), "%s vs %s, %s\n%s", s_rv_info.white[0] ? s_rv_info.white : "?",
+             s_rv_info.black[0] ? s_rv_info.black : "?", res, line2);
+    if (s_hint_text[0]) {
+        size_t n = strlen(text);
+        snprintf(text + n, sizeof(text) - n, "\n%s", s_hint_text);
+    }
+    lv_label_set_text(s_ui.status, text);
+    lv_obj_set_style_text_color(s_ui.status, lv_color_hex(s_rv_err[0] ? ERROR_RED : PANEL_TEXT), 0);
+    board_view_set_input_enabled(s_ui.board, false);
+    lv_obj_add_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.undo, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.retry, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.resign, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_ui.draw, LV_OBJ_FLAG_HIDDEN);
+    set_button_text(s_ui.draw, "Best move");
+    set_enabled(s_ui.draw, cc_status(s_ui.game) == CC_ONGOING && !s_hint_wanted);
+    set_enabled(s_ui.nav_first, s_rv_ply > 0);
+    set_enabled(s_ui.nav_back, s_rv_ply > 0);
+    set_enabled(s_ui.nav_next, s_rv_ply < total);
+    set_enabled(s_ui.nav_last, s_rv_ply < total);
+    sync_moves();
+}
+
+/* Show the position after `ply` moves of the game under review. */
+static void review_go(int ply)
+{
+    if (s_mode != MODE_REVIEW) return;
+    int total = cc_ply_count(s_rv_full);
+    if (ply < 0) ply = 0;
+    if (ply > total) ply = total;
+    char uci[8];
+    while (s_rv_ply < ply && cc_uci_at(s_rv_full, s_rv_ply, uci, sizeof(uci)) && cc_move_uci(s_ui.game, uci, NULL, 0))
+        s_rv_ply++;
+    while (s_rv_ply > ply && cc_undo(s_ui.game)) s_rv_ply--;
+    board_view_refresh(s_ui.board);
+    update_panel();
+}
+
+static void nav_clicked(lv_event_t *e)
+{
+    int step = (int)(intptr_t)lv_event_get_user_data(e);    /* -2 first, -1 back, 1 next, 2 last */
+    review_go(step == -2 ? 0 : step == 2 ? cc_ply_count(s_rv_full) : s_rv_ply + step);
+}
+
+/* A tap on a move in the list: the position after it. */
+static void move_cell_clicked(lv_event_t *e)
+{
+    if (s_mode != MODE_REVIEW) return;
+    lv_obj_t *cell = lv_event_get_target(e);
+    int col = (int)lv_obj_get_index(cell), row = (int)lv_obj_get_index(lv_obj_get_parent(cell));
+    if (col < 1) return;
+    int n = cc_ply_count(s_rv_full);
+    bool black_first = (cc_side_to_move(s_rv_full) == CC_BLACK) == (n % 2 == 0);
+    int ply = 2 * row - (black_first ? 1 : 0) + (col - 1);     /* the move in that cell */
+    if (ply >= 0 && ply < n) review_go(ply + 1);
+}
+
 static void update_panel(void)
 {
     cc_game_t *g = s_ui.game;
     bool lichess = on_lichess();
+    lv_obj_update_flag(s_ui.nav, LV_OBJ_FLAG_HIDDEN, s_mode != MODE_REVIEW);
+    if (s_mode == MODE_REVIEW) {
+        update_review_panel();
+        return;
+    }
     if (s_mode == MODE_PUZZLE) {
         lv_obj_add_flag(s_ui.clocks, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
@@ -1524,6 +1635,8 @@ static void resign_clicked(lv_event_t *e)
 
 static void start_game(game_mode_t mode, color_pick_t pick, int level, int clock, bool rated)
 {
+    if (s_mode == MODE_REVIEW) lv_label_set_text(s_ui.saved, "");
+    clear_hint();                               /* even where the position is the same */
     if (on_lichess()) leave_lichess();
     else save_game();
     s_file[0] = '\0';
@@ -1604,6 +1717,45 @@ static void start_tv(void)
     board_view_refresh(s_ui.board);
     sync_moves_from(true);
     update_panel();
+}
+
+/* Open a saved game for review, at its start. */
+static void start_review(const char *name)
+{
+    char *pgn = malloc(REVIEW_PGN_MAX);
+    if (!pgn || !game_store_read(name, pgn, REVIEW_PGN_MAX)) {
+        free(pgn);
+        lv_label_set_text_fmt(s_ui.saved, "Could not read %s", name);
+        lv_obj_set_style_text_color(s_ui.saved, lv_color_hex(ERROR_RED), 0);
+        return;
+    }
+    if (on_lichess()) leave_lichess();
+    else save_game();
+    s_file[0] = '\0';
+    stop_engine();
+    s_mode = MODE_REVIEW;
+    clear_hint();
+    if (!s_rv_full) s_rv_full = cc_new();
+    char err[96] = "";
+    if (cc_import_pgn(s_rv_full, pgn, &s_rv_info, err, sizeof(err))) s_rv_err[0] = '\0';      /* err + "." fits */
+    else snprintf(s_rv_err, sizeof(s_rv_err), "%s.", err);
+    cc_import_pgn(s_ui.game, pgn, NULL, NULL, 0);
+    free(pgn);
+    while (cc_undo(s_ui.game)) {}                /* to the start */
+    s_rv_ply = 0;
+    snprintf(s_rv_name, sizeof(s_rv_name), "%s", name);
+    /* The board from the side of the player on the Tab5. */
+    const lichess_account_t *acc = lichess_account();
+    bool black = strcmp(s_rv_info.black, "Player") == 0 || (acc && strcasecmp(s_rv_info.black, acc->username) == 0);
+    board_view_set_flipped(s_ui.board, black);
+    board_view_set_move_before(s_ui.board, -1, -1);
+    lv_label_set_text_fmt(s_ui.saved, "%s%s%s", name, s_rv_info.date[0] && s_rv_info.date[0] != '?' ? ", " : "",
+                          s_rv_info.date[0] && s_rv_info.date[0] != '?' ? s_rv_info.date : "");
+    lv_obj_set_style_text_color(s_ui.saved, lv_color_hex(PANEL_MUTED), 0);
+    board_view_refresh(s_ui.board);
+    sync_moves_from(true);
+    update_panel();
+    update_eval_bar();
 }
 
 /* ---- new-game dialog ---------------------------------------------------- */
@@ -1817,7 +1969,7 @@ static void challenge_answered(lv_event_t *e)
 static void maybe_show_challenge(void)
 {
     if (!s_incoming_n || s_ui.challenge || s_ui.resume || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box || s_ui.menu || s_ui.wifi) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games) return;
     if (lichess_live() || s_accepted_id[0]) return;     /* after this game */
     const lichess_event_t *c = &s_incoming[0];
     lv_obj_t *mb = new_box("Challenge", 760);
@@ -1895,7 +2047,7 @@ static void resume_answered(lv_event_t *e)
 static void maybe_show_resume(void)
 {
     if (!s_resumable_n || s_ui.resume || s_ui.challenge || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box || s_ui.menu || s_ui.wifi) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games) return;
     if (lichess_busy()) return;
     while (s_resumable_n && (strcmp(s_resumable[0].id, s_lst.game_id) == 0 || strcmp(s_resumable[0].id, s_lg.id) == 0))
         remove_resumable(s_resumable[0].id);           /* the game on the board */
@@ -2104,16 +2256,17 @@ static void new_game_clicked(lv_event_t *e)
 
 static void account_clicked(lv_event_t *e);
 static void open_wifi_box(void);
+static void open_games_box(void);
 
 static void close_menu(void)
 {
     if (!s_ui.menu) return;
     lv_msgbox_close_async(s_ui.menu);
-    s_ui.menu = s_ui.menu_new = s_ui.menu_daily = s_ui.menu_puzzle = s_ui.menu_tv = NULL;
+    s_ui.menu = s_ui.menu_new = s_ui.menu_games = s_ui.menu_daily = s_ui.menu_puzzle = s_ui.menu_tv = NULL;
     s_ui.menu_wifi = s_ui.menu_account = s_ui.menu_eval = s_ui.menu_close = NULL;
 }
 
-typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT, MENU_EVAL } menu_item_t;
+typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT, MENU_EVAL, MENU_GAMES } menu_item_t;
 
 static void menu_clicked(lv_event_t *e)
 {
@@ -2127,6 +2280,7 @@ static void menu_clicked(lv_event_t *e)
     case MENU_WIFI:    open_wifi_box(); break;
     case MENU_ACCOUNT: account_clicked(NULL); break;
     case MENU_EVAL:    set_evalbar(!s_evalbar_on); break;
+    case MENU_GAMES:   open_games_box(); break;
     default: break;
     }
 }
@@ -2153,7 +2307,8 @@ static lv_obj_t *menu_row(lv_obj_t *parent)
 static void menu_button_clicked(lv_event_t *e)
 {
     (void)e;
-    if (s_ui.menu || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.challenge || s_ui.resume || s_ui.wifi)
+    if (s_ui.menu || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.challenge || s_ui.resume || s_ui.wifi ||
+        s_ui.games)
         return;
     lv_obj_t *mb = new_box("Menu", 600);
     s_ui.menu = mb;
@@ -2161,8 +2316,10 @@ static void menu_button_clicked(lv_event_t *e)
     lv_obj_set_style_pad_all(content, 16, 0);
     lv_obj_set_style_pad_row(content, 10, 0);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
-    s_ui.menu_new = dialog_button(content, LV_SYMBOL_PLUS "  New game", 560, menu_clicked, (void *)(uintptr_t)MENU_NEW);
     lv_obj_t *row = menu_row(content);
+    s_ui.menu_new = dialog_button(row, LV_SYMBOL_PLUS "  New game", 275, menu_clicked, (void *)(uintptr_t)MENU_NEW);
+    s_ui.menu_games = dialog_button(row, "Saved games", 275, menu_clicked, (void *)(uintptr_t)MENU_GAMES);
+    row = menu_row(content);
     s_ui.menu_daily = dialog_button(row, "Puzzle of the day", 275, menu_clicked, (void *)(uintptr_t)MENU_DAILY);
     s_ui.menu_puzzle = dialog_button(row, "Random puzzle", 275, menu_clicked, (void *)(uintptr_t)MENU_PUZZLE);
     s_ui.menu_tv = dialog_button(content, LV_SYMBOL_VIDEO "  lichess TV", 560, menu_clicked, (void *)(uintptr_t)MENU_TV);
@@ -2175,6 +2332,90 @@ static void menu_button_clicked(lv_event_t *e)
     if (lichess_live()) menu_section(content, "A puzzle or lichess TV resigns your lichess game.");
     s_ui.menu_close = lv_msgbox_add_footer_button(mb, "Close");
     style_dialog_button(s_ui.menu_close, 200, menu_clicked, (void *)(uintptr_t)MENU_CLOSE);
+    finish_footer(mb, NULL);
+}
+
+/* ---- saved games (from the menu) ---------------------------------------- */
+
+static char s_games[APP_UI_GAMES_MAX][GAME_STORE_NAME_MAX];
+
+static void close_games_box(void)
+{
+    if (!s_ui.games) return;
+    lv_msgbox_close_async(s_ui.games);
+    s_ui.games = s_ui.games_list = s_ui.games_close = NULL;
+    memset(s_ui.games_item, 0, sizeof(s_ui.games_item));
+}
+
+static void game_item_clicked(lv_event_t *e)
+{
+    int i = (int)(uintptr_t)lv_event_get_user_data(e);
+    char name[GAME_STORE_NAME_MAX];
+    snprintf(name, sizeof(name), "%s", s_games[i]);
+    close_games_box();
+    start_review(name);
+}
+
+static void games_close_clicked(lv_event_t *e)
+{
+    (void)e;
+    close_games_box();
+}
+
+static void open_games_box(void)
+{
+    if (s_ui.games) return;
+    lv_obj_t *mb = new_box("Saved games", 760);
+    s_ui.games = mb;
+    lv_obj_t *content = lv_msgbox_get_content(mb);
+    lv_obj_set_style_pad_all(content, 16, 0);
+    s_ui.games_list = lv_obj_create(content);
+    lv_obj_remove_style_all(s_ui.games_list);
+    lv_obj_set_size(s_ui.games_list, lv_pct(100), 400);
+    lv_obj_set_flex_flow(s_ui.games_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_ui.games_list, 8, 0);
+    lv_obj_set_scroll_dir(s_ui.games_list, LV_DIR_VER);
+
+    int n = game_store_list(s_games, APP_UI_GAMES_MAX);
+    char *pgn = n ? malloc(REVIEW_PGN_MAX) : NULL;
+    cc_game_t *scratch = n ? cc_new() : NULL;
+    for (int i = 0; i < n && pgn && scratch; i++) {
+        cc_pgn_info_t info;
+        memset(&info, 0, sizeof(info));
+        bool read = game_store_read(s_games[i], pgn, REVIEW_PGN_MAX);
+        if (read) cc_import_pgn(scratch, pgn, &info, NULL, 0);
+        lv_obj_t *b = lv_button_create(s_ui.games_list);
+        style_dialog_button(b, lv_pct(100), game_item_clicked, (void *)(uintptr_t)i);
+        lv_obj_set_height(b, 84);
+        lv_obj_t *who = lv_label_create(b);
+        if (read) lv_label_set_text_fmt(who, "%s vs %s", info.white[0] ? info.white : "?", info.black[0] ? info.black : "?");
+        else lv_label_set_text(who, "(cannot be read)");
+        lv_label_set_long_mode(who, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(who, 560);
+        lv_obj_align(who, LV_ALIGN_TOP_LEFT, 8, 4);
+        lv_obj_t *res = lv_label_create(b);
+        lv_label_set_text(res, read && info.result[0] && strcmp(info.result, "*") != 0 ? info.result : "");
+        lv_obj_align(res, LV_ALIGN_TOP_RIGHT, -8, 4);
+        lv_obj_t *what = lv_label_create(b);
+        int moves = read ? (cc_ply_count(scratch) + 1) / 2 : 0;
+        bool dated = info.date[0] && info.date[0] != '?';
+        lv_label_set_text_fmt(what, "%s, %d move%s%s%s", s_games[i], moves, moves == 1 ? "" : "s",
+                              dated ? ", " : "", dated ? info.date : "");
+        lv_obj_set_style_text_color(what, lv_color_hex(PANEL_MUTED), 0);
+        lv_obj_align(what, LV_ALIGN_BOTTOM_LEFT, 8, -4);
+        s_ui.games_item[i] = b;
+    }
+    free(pgn);
+    if (scratch) cc_free(scratch);
+    if (n == 0) {
+        lv_obj_t *l = lv_label_create(s_ui.games_list);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(l, lv_pct(100));
+        lv_label_set_text(l, "No saved games yet. Games against a friend, the computer or on lichess are saved "
+                             "as they are played.");
+    }
+    s_ui.games_close = lv_msgbox_add_footer_button(mb, "Close");
+    style_dialog_button(s_ui.games_close, 200, games_close_clicked, NULL);
     finish_footer(mb, NULL);
 }
 
@@ -2642,6 +2883,24 @@ void app_ui_create(const char *platform_name)
     lv_obj_set_width(s_ui.offer_yes, LV_SIZE_CONTENT);
     lv_obj_set_width(s_ui.offer_no, LV_SIZE_CONTENT);
     lv_obj_add_flag(s_ui.offer, LV_OBJ_FLAG_HIDDEN);
+
+    /* Review: first, back, next, last. */
+    s_ui.nav = lv_obj_create(panel);
+    lv_obj_remove_style_all(s_ui.nav);
+    lv_obj_set_size(s_ui.nav, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_ui.nav, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(s_ui.nav, 8, 0);
+    lv_obj_remove_flag(s_ui.nav, LV_OBJ_FLAG_SCROLLABLE);
+    static const struct { const char *sym; int step; } k_nav[] = {
+        { LV_SYMBOL_PREV, -2 }, { LV_SYMBOL_LEFT, -1 }, { LV_SYMBOL_RIGHT, 1 }, { LV_SYMBOL_NEXT, 2 },
+    };
+    lv_obj_t **nav[] = { &s_ui.nav_first, &s_ui.nav_back, &s_ui.nav_next, &s_ui.nav_last };
+    for (int i = 0; i < 4; i++) {
+        *nav[i] = panel_button(s_ui.nav, k_nav[i].sym, nav_clicked);
+        lv_obj_remove_event_cb(*nav[i], nav_clicked);
+        lv_obj_add_event_cb(*nav[i], nav_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)k_nav[i].step);
+    }
+    lv_obj_add_flag(s_ui.nav, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *buttons = lv_obj_create(panel);
     lv_obj_remove_style_all(buttons);

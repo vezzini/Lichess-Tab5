@@ -6,6 +6,8 @@
 #include "chess_core/chess_core.h"
 #include "engine/engine.h"
 
+#define APP_UI_GAMES_MAX 30          /* saved games listed, newest first */
+
 typedef struct {
     cc_game_t *game;
     board_view_t *board;
@@ -63,11 +65,18 @@ typedef struct {
     lv_obj_t *net_status;    /* bottom line: Wi-Fi, lichess.org, the account */
 
     /* The menu while it is open (else NULL). */
+    lv_obj_t *nav;               /* review: first, back, next, last */
+    lv_obj_t *nav_first, *nav_back, *nav_next, *nav_last;
+    lv_obj_t *games;             /* the saved games box */
+    lv_obj_t *games_list;
+    lv_obj_t *games_item[APP_UI_GAMES_MAX];
+    lv_obj_t *games_close;
     lv_obj_t *eval_bar;          /* hidden unless on (menu) in a game against a friend or the computer */
     lv_obj_t *eval_white;
     lv_obj_t *eval_label;
     lv_obj_t *menu;
     lv_obj_t *menu_new;
+    lv_obj_t *menu_games;
     lv_obj_t *menu_daily;
     lv_obj_t *menu_puzzle;
     lv_obj_t *menu_tv;

@@ -1,6 +1,7 @@
 // Firmware implementation of hal/http_client.h on esp_http_client + mbedTLS.
 // Server certificates are checked against ESP-IDF's built-in CA bundle.
 #include "hal/http_client.h"
+#include "hal/platform.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -24,6 +25,8 @@ int hal_http_request(const char *method, const char *url, const char *bearer_tok
                      char *out, size_t out_len, int timeout_ms)
 {
     if (out && out_len) out[0] = '\0';
+    /* Before Wi-Fi is up lwIP is not even started: a name lookup then asserts. */
+    if (!hal_wifi_connected()) return -1;
 
     esp_http_client_config_t cfg = {
         .url = url,
@@ -92,6 +95,8 @@ int hal_http_stream_lines(const char *method, const char *url, const char *beare
                           const char *content_type, const char *body, int idle_timeout_ms,
                           hal_http_line_cb cb, void *user)
 {
+    if (!hal_wifi_connected()) return -1;   /* lwIP not started yet: see hal_http_request */
+
     esp_http_client_config_t cfg = {
         .url = url,
         .method = parse_method(method),

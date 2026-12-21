@@ -169,9 +169,21 @@ the simulator so far.
   score: "+0.3", "#-2"; after the game the result. A hint marks the move in
   blue and names it, with its source and depth; the next move clears it.
 
-Tests: `tests/lichess_puzzle_test.c`, `tests/lichess_tv_test.c`,
-`tests/analysis_test.c`, and a puzzle, TV and the analysis in
-`tests/app_ui_test.c`.
+- Game review (step 4): the menu's "Saved games" lists the games in
+  `games/` newest first (`game_store_list`, up to 30) with players, result,
+  moves and date. A tap opens one (`cc_import_pgn`: tags, SAN moves from the
+  start or the FEN tag; comments, NAGs and variations skipped) at its start;
+  the arrows step through it (first, back, next, last), a tap on a move in
+  the list jumps there, and the list always shows the whole game. The board
+  faces the Tab5's player ("Player", or the lichess account). The eval bar
+  and "Best move" work as in a game, since the game is over. A PGN that does
+  not read to the end opens up to the bad move, with the reason. Nothing is
+  saved for a review.
 
-Next: game review of saved games.
+Tests: `tests/lichess_puzzle_test.c`, `tests/lichess_tv_test.c`,
+`tests/analysis_test.c`, SAN and PGN reading in `tests/chess_core_test.c`,
+the list in `tests/game_store_test.c`, and a puzzle, TV, the analysis and a
+review in `tests/app_ui_test.c`.
+
+Next: the M5 device test.
 

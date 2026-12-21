@@ -84,3 +84,61 @@ bool game_store_save(const cc_game_t *g, const cc_pgn_tags_t *tags_in, char name
     if (!ok) remove(tmp);
     return ok;
 }
+
+static int number_of(const char *name)
+{
+    int n;
+    char tail[8];
+    return sscanf(name, "game-%d.%7s", &n, tail) == 2 && strcmp(tail, "pgn") == 0 ? n : -1;
+}
+
+static int newest_first(const void *a, const void *b)
+{
+    return number_of((const char *)b) - number_of((const char *)a);
+}
+
+int game_store_list(char names[][GAME_STORE_NAME_MAX], int max)
+{
+    char dir[256];
+    dir_path(dir, sizeof(dir));
+    DIR *d = opendir(dir);
+    if (!d || max <= 0) {
+        if (d) closedir(d);
+        return 0;
+    }
+    /* Keep the `max` highest numbers seen (the directory is in no order). */
+    int count = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        int n = number_of(e->d_name);
+        if (n < 0 || strlen(e->d_name) >= GAME_STORE_NAME_MAX) continue;
+        if (count < max) {
+            memcpy(names[count++], e->d_name, strlen(e->d_name) + 1);   /* fits: checked above */
+        } else {
+            int low = 0;                        /* replace the oldest kept */
+            for (int i = 1; i < count; i++)
+                if (number_of(names[i]) < number_of(names[low])) low = i;
+            if (n > number_of(names[low])) memcpy(names[low], e->d_name, strlen(e->d_name) + 1);
+        }
+    }
+    closedir(d);
+    qsort(names, (size_t)count, GAME_STORE_NAME_MAX, newest_first);
+    return count;
+}
+
+bool game_store_read(const char *name, char *out, size_t len)
+{
+    char path[300];
+    game_store_path(name, path, sizeof(path));
+    FILE *f = fopen(path, "rb");
+    if (!f || len == 0) {
+        if (f) fclose(f);
+        return false;
+    }
+    size_t n = fread(out, 1, len - 1, f);
+    bool whole = n < len - 1 || fgetc(f) == EOF;
+    bool ok = !ferror(f) && whole;
+    fclose(f);
+    out[n] = '\0';
+    return ok;
+}

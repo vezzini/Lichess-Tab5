@@ -57,6 +57,8 @@ bool cc_needs_promotion(const cc_game_t *g, int from, int to);
 bool cc_move(cc_game_t *g, int from, int to, cc_promo_t promo, char *san_out, size_t san_len);
 /* Same, from UCI text ("e2e4", "e7e8q", "e1g1"), as lichess sends moves. */
 bool cc_move_uci(cc_game_t *g, const char *uci, char *san_out, size_t san_len);
+/* A move in SAN ("Nf3", "exd5", "O-O", "e8=Q+"; "!" and "?" are ignored). */
+bool cc_move_san(cc_game_t *g, const char *san, char *san_out, size_t san_len);
 bool cc_undo(cc_game_t *g);                    /* false if there is no move to take back */
 
 int  cc_ply_count(const cc_game_t *g);         /* half-moves played since the start/FEN */
@@ -80,6 +82,17 @@ typedef struct {
  * result). Returns the length needed excluding the NUL; output is truncated
  * (but NUL-terminated) if `len` is too small. tags may be NULL. */
 size_t cc_export_pgn(const cc_game_t *g, const cc_pgn_tags_t *tags, char *out, size_t len);
+
+/* The tags read back from a PGN ("" for those it does not have). */
+typedef struct {
+    char event[64], site[64], date[16], white[48], black[48], result[8];
+} cc_pgn_info_t;
+
+/* Read the first game of a PGN into g: its tags into *info (may be NULL),
+ * then its moves from the standard position or the FEN tag. Comments, NAGs
+ * and variations are skipped. False with a reason in err (g then holds the
+ * moves up to the bad one) if the FEN or a move is not valid. */
+bool cc_import_pgn(cc_game_t *g, const char *pgn, cc_pgn_info_t *info, char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

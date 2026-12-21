@@ -2,6 +2,8 @@
 #include "chess_core.h"
 
 #include <cstdio>
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <new>
 #include <string>
@@ -207,6 +209,29 @@ extern "C" bool cc_move_uci(cc_game_t *g, const char *uci, char *san_out, size_t
     return cc_move(g, from, to, promo, san_out, san_len);
 }
 
+extern "C" bool cc_move_san(cc_game_t *g, const char *san, char *san_out, size_t san_len)
+{
+    if (!san) return false;
+    std::string s(san);
+    while (!s.empty() && (s.back() == '!' || s.back() == '?')) s.pop_back();
+    Move m;
+    try {
+        m = uci::parseSan(g->board, s);
+    } catch (...) {
+        return false;
+    }
+    if (m == Move::NO_MOVE) return false;
+    Movelist legal;
+    movegen::legalmoves(legal, g->board);
+    if (std::find(legal.begin(), legal.end(), m) == legal.end()) return false;
+    std::string out = uci::moveToSan(g->board, m);
+    g->board.makeMove(m);
+    g->moves.push_back(m);
+    g->sans.push_back(out);
+    copy_out(out, san_out, san_len);
+    return true;
+}
+
 extern "C" bool cc_undo(cc_game_t *g)
 {
     if (g->moves.empty()) return false;
@@ -361,4 +386,104 @@ extern "C" size_t cc_export_pgn(const cc_game_t *g, const cc_pgn_tags_t *tags, c
 
     copy_out(s, out, len);
     return s.size();
+}
+
+/* ---- PGN import --------------------------------------------------------- */
+
+static void tag_value(const char *p, char *out, size_t len)
+{
+    /* p points after the tag name: spaces, then "value" with \" and \\ escapes. */
+    size_t n = 0;
+    while (*p == ' ') p++;
+    if (*p == '"') p++;
+    for (; *p && *p != '"' && *p != '\n'; p++) {
+        if (*p == '\\' && p[1]) p++;
+        if (n + 1 < len) out[n++] = *p;
+    }
+    if (len) out[n] = '\0';
+}
+
+static bool is_result(const std::string &t)
+{
+    return t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*";
+}
+
+extern "C" bool cc_import_pgn(cc_game_t *g, const char *pgn, cc_pgn_info_t *info, char *err, size_t err_len)
+{
+    cc_pgn_info_t tmp;
+    if (!info) info = &tmp;
+    memset(info, 0, sizeof(*info));
+    if (err_len) err[0] = '\0';
+    char fen[100] = "";
+    const char *p = pgn;
+
+    /* Tags: [Name "value"] lines, up to the movetext. */
+    for (;;) {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (*p != '[') break;
+        p++;
+        char name[16];
+        size_t n = 0;
+        while (*p && *p != ' ' && *p != ']' && *p != '\n') {
+            if (n + 1 < sizeof(name)) name[n++] = *p;
+            p++;
+        }
+        name[n] = '\0';
+        if (!strcmp(name, "Event")) tag_value(p, info->event, sizeof(info->event));
+        else if (!strcmp(name, "Site")) tag_value(p, info->site, sizeof(info->site));
+        else if (!strcmp(name, "Date")) tag_value(p, info->date, sizeof(info->date));
+        else if (!strcmp(name, "White")) tag_value(p, info->white, sizeof(info->white));
+        else if (!strcmp(name, "Black")) tag_value(p, info->black, sizeof(info->black));
+        else if (!strcmp(name, "Result")) tag_value(p, info->result, sizeof(info->result));
+        else if (!strcmp(name, "FEN")) tag_value(p, fen, sizeof(fen));
+        while (*p && *p != '\n') p++;
+    }
+
+    if (fen[0]) {
+        if (!cc_set_fen(g, fen)) {
+            snprintf(err, err_len, "the FEN tag is not valid");
+            return false;
+        }
+    } else {
+        cc_reset(g);
+    }
+
+    /* Movetext: move numbers, moves, comments, variations, NAGs, the result. */
+    int depth = 0;                          /* inside ( ) */
+    while (*p) {
+        char c = *p;
+        if (c == '{') {                     /* comment */
+            while (*p && *p != '}') p++;
+            if (*p) p++;
+            continue;
+        }
+        if (c == ';') {                     /* comment to the end of the line */
+            while (*p && *p != '\n') p++;
+            continue;
+        }
+        if (c == '(') { depth++; p++; continue; }
+        if (c == ')') { if (depth) depth--; p++; continue; }
+        if (c == '[' && depth == 0) break;  /* the next game's tags */
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '.') { p++; continue; }
+        std::string t;
+        while (*p && !strchr(" \t\r\n{}();[", *p)) t += *p++;
+        if (depth) continue;
+        if (t[0] == '$') continue;          /* NAG */
+        if (is_result(t)) break;
+        size_t i = 0;                       /* "12." "12..." "12.e4" */
+        while (i < t.size() && isdigit((unsigned char)t[i])) i++;
+        if (i && i < t.size() && t[i] == '.') {
+            while (i < t.size() && t[i] == '.') i++;
+            t = t.substr(i);
+        } else if (i == t.size()) {
+            continue;                       /* a bare number */
+        }
+        if (t.empty()) continue;
+        if (!cc_move_san(g, t.c_str(), NULL, 0)) {
+            snprintf(err, err_len, "move %d: \"%s\" is not a legal move", cc_move_number_of(g, cc_ply_count(g)),
+                     t.c_str());
+            return false;
+        }
+    }
+    return true;
 }
