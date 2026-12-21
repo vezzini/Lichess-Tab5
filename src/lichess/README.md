@@ -191,5 +191,24 @@ eval bar on, reviewing a saved game, and the Wi-Fi settings. Switching the
 Tab5 off with the power button while on USB gives a few watchdog restarts
 instead; that is the Tab5's power circuit, not the app.
 
-Next: M6, polish and hardening (no secure boot, flash or NVS encryption).
+## M6: polish and hardening (in progress)
+
+No secure boot, flash or NVS encryption (decided 2026-12-21).
+
+- Sounds (step 1): `src/audio/sound_synth.c` makes them in code (no sound
+  files): a wooden knock for a move, two for a capture, two rising tones for
+  check, three beeps when your lichess clock runs low (once a game, under
+  20 s or an eighth of the starting time), and a rising arpeggio when a game
+  ends or a puzzle is solved. The firmware plays them through the ES8388 from
+  a task of its own (`hal_audio_esp.c`); the sim only counts them. The UI
+  plays one for each new move in the same game, whoever made it (you, the
+  computer, lichess, TV, a puzzle, a step in a review), and none for a new
+  game, a jump or a move taken back.
+- The menu has two columns: Play (new game, saved games, puzzles, TV) on
+  the left, Settings on the right. "Sound" (loud, soft, off) and
+  "Brightness" (100, 75, 50, 25%) step through their levels with the menu
+  open and are kept ("sound", "bright").
+
+Tests: `tests/sound_test.c`, and the sounds and both settings in
+`tests/app_ui_test.c`.
 

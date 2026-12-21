@@ -10,6 +10,8 @@ idf_component_register(
         "hal_http_esp.c"
         "hal_storage_esp.c"
         "hal_web_esp.c"
+        "hal_audio_esp.c"
+        "${SHARED}/audio/sound_synth.c"
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"
         "${SHARED}/net/line_buffer.c"

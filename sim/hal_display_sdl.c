@@ -21,4 +21,3 @@ bool hal_display_init(void)
 /* Single-threaded simulator: LVGL is only touched from the main loop. */
 bool hal_display_lock(int timeout_ms) { (void)timeout_ms; return true; }
 void hal_display_unlock(void) {}
-void hal_display_set_brightness(int percent) { (void)percent; }

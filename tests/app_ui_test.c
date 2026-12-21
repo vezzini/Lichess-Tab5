@@ -15,6 +15,7 @@
 #include "setup/token_setup.h"
 #include "setup/wifi_setup.h"
 #include "lv_test_harness.h"
+#include "hal_audio_sim.h"
 #include <string.h>
 #include <time.h>
 
@@ -1278,6 +1279,60 @@ static void test_account_box(void)
     run(50);
 }
 
+static hal_sound_t g_snd_last;
+static int sounds(void) { return hal_audio_sim_played(&g_snd_last); }
+
+/* Sounds: a move, a capture, check, the end of the game; nothing for a
+ * move taken back or a new game. Sound and brightness in the menu step
+ * through their levels and are kept. */
+static void test_sounds(void)
+{
+    new_game(0, 0, 1);                                  /* against a friend */
+    int n = sounds();
+    play("e2e4");
+    CHECK(sounds() == n + 1 && g_snd_last == HAL_SND_MOVE);
+    play("d7d5 e4d5");
+    CHECK(sounds() == n + 3 && g_snd_last == HAL_SND_CAPTURE);
+    play("d8d5 b1c3 d5e5");
+    CHECK(sounds() == n + 6 && g_snd_last == HAL_SND_CHECK);
+    run(300);                                           /* the poll timer adds none */
+    CHECK(sounds() == n + 6);
+    tap_obj(ui->undo);                                  /* taken back: silent */
+    run(300);
+    CHECK(sounds() == n + 6);
+    new_game(0, 0, 1);
+    run(300);
+    CHECK(sounds() == n + 6);
+    play("f2f3 e7e5 g2g4 d8h4");                        /* fool's mate */
+    CHECK(sounds() == n + 10 && g_snd_last == HAL_SND_GAME_END);
+    run(300);
+    CHECK(sounds() == n + 10);                          /* the end sounds once */
+
+    /* Sound: loud -> off -> soft -> loud; off plays nothing. */
+    open_menu();
+    CHECK(strcmp(button_text(ui->menu_sound), "Sound: loud") == 0);
+    CHECK(strcmp(button_text(ui->menu_bright), "Brightness: 100%") == 0);
+    shot("30_menu_sound");
+    tap_obj(ui->menu_sound);
+    CHECK(ui->menu != NULL);                            /* stays open */
+    CHECK(strcmp(button_text(ui->menu_sound), "Sound: off") == 0);
+    CHECK(hal_audio_sim_volume() == 0);
+    char v[4] = "";
+    CHECK(hal_storage_get_str("sound", v, sizeof(v)) && strcmp(v, "0") == 0);
+    tap_obj(ui->menu_sound);
+    CHECK(strcmp(button_text(ui->menu_sound), "Sound: soft") == 0 && hal_audio_sim_volume() == 45);
+    tap_obj(ui->menu_sound);
+    CHECK(strcmp(button_text(ui->menu_sound), "Sound: loud") == 0 && hal_audio_sim_volume() == 80);
+    for (int i = 0; i < 3; i++) tap_obj(ui->menu_bright);
+    CHECK(strcmp(button_text(ui->menu_bright), "Brightness: 25%") == 0 && hal_display_sim_brightness() == 25);
+    CHECK(hal_storage_get_str("bright", v, sizeof(v)) && strcmp(v, "3") == 0);
+    tap_obj(ui->menu_bright);
+    CHECK(strcmp(button_text(ui->menu_bright), "Brightness: 100%") == 0 && hal_display_sim_brightness() == 100);
+    tap_obj(ui->menu_close);
+    run(100);
+    CHECK(ui->menu == NULL);
+}
+
 int main(void)
 {
     char dir[] = "/tmp/app_ui_test.XXXXXX";
@@ -1312,6 +1367,7 @@ int main(void)
     test_tv();
     test_analysis();
     test_review();
+    test_sounds();
     test_wifi();
     test_account_box();
 

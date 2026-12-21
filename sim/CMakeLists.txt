@@ -89,12 +89,17 @@ target_include_directories(setup PUBLIC ${SHARED})
 target_compile_options(setup PRIVATE -Wall -Wextra)
 target_link_libraries(setup PUBLIC lichess hal_storage_sim hal_platform_sim pthread)
 
+# Sound effects (made in code); the sim's audio HAL only counts them.
+add_library(sound STATIC ${SHARED}/audio/sound_synth.c hal_audio_sim.c)
+target_include_directories(sound PUBLIC ${SHARED} ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(sound PRIVATE -Wall -Wextra)
+target_link_libraries(sound PUBLIC m)
 # The screen (board + side panel), shared with the firmware.
 add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
 target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
 target_compile_definitions(app_ui PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(app_ui PRIVATE -Wall -Wextra)
-target_link_libraries(app_ui PUBLIC board_view game_store engine lichess setup chess_core lvgl)
+target_link_libraries(app_ui PUBLIC board_view game_store engine lichess setup sound chess_core lvgl)
 
 add_executable(lichess_tab5_sim
     main.c
@@ -117,12 +122,16 @@ add_executable(board_view_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/board_view_t
 target_compile_options(board_view_test PRIVATE -Wall -Wextra)
 target_link_libraries(board_view_test PRIVATE board_view lvgl m pthread)
 add_test(NAME board_view COMMAND board_view_test)
+add_executable(sound_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/sound_test.c)
+target_compile_options(sound_test PRIVATE -Wall -Wextra)
+target_link_libraries(sound_test PRIVATE sound)
+add_test(NAME sound COMMAND sound_test)
 
 # The lichess games run against the scripted HTTP layer (it replaces libcurl's).
 add_executable(app_ui_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/app_ui_test.c
                            ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
                            ${SHARED}/net/line_buffer.c)
-target_include_directories(app_ui_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_include_directories(app_ui_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(app_ui_test PRIVATE -Wall -Wextra)
 target_link_libraries(app_ui_test PRIVATE app_ui lvgl m pthread)
 add_test(NAME app_ui COMMAND app_ui_test)

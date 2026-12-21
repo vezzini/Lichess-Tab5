@@ -2,6 +2,8 @@
 #include "app_ui_internal.h"
 #include "engine/engine_job.h"
 #include "games/game_store.h"
+#include "hal/audio.h"
+#include "hal/display_input.h"
 #include "hal/storage.h"
 #include "lichess/lichess_challenge.h"
 #include "lichess/lichess_events.h"
@@ -131,6 +133,22 @@ static char s_tv_game[LICHESS_GAME_ID_MAX]; /* the game on the board */
 static engine_fallback_t s_analysis_fb = { &lichess_cloud_eval, &engine_stockfish, 0, 0 };
 static const engine_provider_t s_analysis = { "analysis", engine_fallback_best_move, &s_analysis_fb };
 static bool s_evalbar_on;                   /* the setting ("evalbar") */
+
+/* Sounds and brightness (settings "sound" and "bright": an index below). */
+static const int SOUND_VOLUMES[] = { 0, 45, 80 };
+static const char *const SOUND_NAMES[] = { "off", "soft", "loud" };
+static const int BRIGHT_LEVELS[] = { 100, 75, 50, 25 };
+static int s_sound_level = 2, s_bright_level;
+/* What the last sound check saw: a new move in the same game plays one. */
+static struct {
+    int mode;                                   /* -1: nothing seen yet */
+    char id[32];                                /* the game (lichess, TV, puzzle) */
+    int plies;
+    char last[8];                               /* UCI of the last move */
+    bool over;
+    bool low_time;                              /* warned once this game */
+} s_snd = { .mode = -1 };
+static void sound_check(void);
 static char s_an_fen[ENGINE_EVAL_FEN_MAX];  /* the position the hint and eval are about */
 static char s_an_asked[ENGINE_EVAL_FEN_MAX];/* the position asked about last */
 static engine_eval_result_t s_an;           /* the answer for s_an_fen, if s_an_have */
@@ -453,6 +471,13 @@ static void update_clocks(void)
         lv_label_set_text(s_ui.clock_time[i], t);
         lv_obj_set_style_text_color(s_ui.clock_time[i], lv_color_hex(ms < 20000 && running == i ? ERROR_RED :
                                                                      PANEL_TEXT), 0);
+        /* Low time: once a game, when the player's own clock runs low. */
+        int low = s_lg.clock_initial_ms > 0 && s_lg.clock_initial_ms / 8 < 20000 ? s_lg.clock_initial_ms / 8 : 20000;
+        if (running == i && i == (int)s_human && ms < low && !s_snd.low_time && s_snd.mode == (int)s_mode &&
+            strcmp(s_snd.id, s_lg.id) == 0) {
+            s_snd.low_time = true;
+            hal_audio_play(HAL_SND_LOW_TIME);
+        }
         lv_obj_set_style_bg_color(lv_obj_get_parent(lv_obj_get_parent(s_ui.clock_time[i])),
                                   lv_color_hex(running == i ? CLOCK_ON_BG : PANEL_BG), 0);
     }
@@ -732,6 +757,7 @@ static void poll_timer(lv_timer_t *t)
     poll_events();
     poll_lichess();
     poll_account();
+    sound_check();
 }
 
 /* Leave the lichess game (for a new one): resign it, or abort it if it has
@@ -1504,12 +1530,81 @@ static void update_panel(void)
     sync_moves();
 }
 
+/* ---- sounds ------------------------------------------------------------ */
+
+/* The game on the board has ended (a lichess game also by resignation,
+ * time or agreement; a puzzle when it is solved). */
+static bool game_over_now(void)
+{
+    if (on_lichess()) return s_lg.full && lichess_game_over(&s_lg);
+    if (s_mode == MODE_PUZZLE) return pz_solved();
+    return cc_status(s_ui.game) != CC_ONGOING;
+}
+
+static const char *sound_game_id(void)
+{
+    if (on_lichess()) return s_lg.id;
+    if (s_mode == MODE_TV) return s_tv.id;
+    if (s_mode == MODE_PUZZLE) return s_pz.id;
+    return "";
+}
+
+/* One move more in the same game: its sound (the end of the game, check,
+ * a capture or a move). A game that ends without a move (resigned, on time,
+ * a puzzle solved) has the end sound. Anything else (a new game, a jump in a
+ * review, a move taken back) is silent. Safe to call any time. */
+static void sound_check(void)
+{
+    const char *id = sound_game_id();
+    int n = cc_ply_count(s_ui.game);
+    char last[8] = "", prev[8] = "";
+    if (n > 0) cc_uci_at(s_ui.game, n - 1, last, sizeof(last));
+    if (n > 1) cc_uci_at(s_ui.game, n - 2, prev, sizeof(prev));
+    bool over = game_over_now();
+    bool same = s_snd.mode == (int)s_mode && strcmp(s_snd.id, id) == 0;
+    if (same && n == s_snd.plies + 1 && strcmp(prev, s_snd.last) == 0) {
+        const char *san = cc_san_at(s_ui.game, n - 1);
+        hal_sound_t snd = HAL_SND_MOVE;
+        if (over && !s_snd.over) snd = HAL_SND_GAME_END;
+        else if (san && strchr(san, '+')) snd = HAL_SND_CHECK;
+        else if (san && strchr(san, 'x')) snd = HAL_SND_CAPTURE;
+        hal_audio_play(snd);
+    } else if (same && over && !s_snd.over && n == s_snd.plies) {
+        hal_audio_play(HAL_SND_GAME_END);
+    }
+    if (!same) s_snd.low_time = false;
+    s_snd.mode = (int)s_mode;
+    snprintf(s_snd.id, sizeof(s_snd.id), "%s", id);
+    s_snd.plies = n;
+    snprintf(s_snd.last, sizeof(s_snd.last), "%s", last);
+    s_snd.over = over;
+}
+
+static void set_sound_level(int level)
+{
+    s_sound_level = level;
+    hal_audio_set_volume(SOUND_VOLUMES[level]);
+    char v[4];
+    snprintf(v, sizeof(v), "%d", level);
+    hal_storage_set_str("sound", v);
+}
+
+static void set_bright_level(int level)
+{
+    s_bright_level = level;
+    hal_display_set_brightness(BRIGHT_LEVELS[level]);
+    char v[4];
+    snprintf(v, sizeof(v), "%d", level);
+    hal_storage_set_str("bright", v);
+}
+
 static void on_move(board_view_t *bv, const char *san, void *user)
 {
     (void)bv; (void)san; (void)user;
     if (on_lichess()) lichess_on_move();
     else if (s_mode == MODE_PUZZLE) puzzle_on_move();
     else after_move();
+    sound_check();
 }
 
 static void undo_clicked(lv_event_t *e)
@@ -2264,13 +2359,41 @@ static void close_menu(void)
     lv_msgbox_close_async(s_ui.menu);
     s_ui.menu = s_ui.menu_new = s_ui.menu_games = s_ui.menu_daily = s_ui.menu_puzzle = s_ui.menu_tv = NULL;
     s_ui.menu_wifi = s_ui.menu_account = s_ui.menu_eval = s_ui.menu_close = NULL;
+    s_ui.menu_sound = s_ui.menu_bright = NULL;
 }
 
-typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT, MENU_EVAL, MENU_GAMES } menu_item_t;
+static const char *sound_text(void)
+{
+    static char t[24];
+    snprintf(t, sizeof(t), "Sound: %s", SOUND_NAMES[s_sound_level]);
+    return t;
+}
+
+static const char *bright_text(void)
+{
+    static char t[24];
+    snprintf(t, sizeof(t), "Brightness: %d%%", BRIGHT_LEVELS[s_bright_level]);
+    return t;
+}
+
+typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT, MENU_EVAL, MENU_GAMES,
+               MENU_SOUND, MENU_BRIGHT } menu_item_t;
 
 static void menu_clicked(lv_event_t *e)
 {
     menu_item_t item = (menu_item_t)(uintptr_t)lv_event_get_user_data(e);
+    /* Sound and brightness step through their levels with the menu open. */
+    if (item == MENU_SOUND) {
+        set_sound_level((s_sound_level + 1) % 3);
+        set_button_text(s_ui.menu_sound, sound_text());
+        hal_audio_play(HAL_SND_MOVE);                   /* how it sounds now */
+        return;
+    }
+    if (item == MENU_BRIGHT) {
+        set_bright_level((s_bright_level + 1) % 4);
+        set_button_text(s_ui.menu_bright, bright_text());
+        return;
+    }
     close_menu();
     switch (item) {
     case MENU_NEW:     new_game_clicked(NULL); break;
@@ -2304,31 +2427,54 @@ static lv_obj_t *menu_row(lv_obj_t *parent)
     return row;
 }
 
+#define MENU_BUTTON_W 400
+
+static lv_obj_t *menu_column(lv_obj_t *parent)
+{
+    lv_obj_t *col = lv_obj_create(parent);
+    lv_obj_remove_style_all(col);
+    lv_obj_set_size(col, MENU_BUTTON_W, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(col, 10, 0);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    return col;
+}
+
 static void menu_button_clicked(lv_event_t *e)
 {
     (void)e;
     if (s_ui.menu || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.challenge || s_ui.resume || s_ui.wifi ||
         s_ui.games)
         return;
-    lv_obj_t *mb = new_box("Menu", 600);
+    lv_obj_t *mb = new_box("Menu", 880);
     s_ui.menu = mb;
     lv_obj_t *content = lv_msgbox_get_content(mb);
     lv_obj_set_style_pad_all(content, 16, 0);
     lv_obj_set_style_pad_row(content, 10, 0);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t *row = menu_row(content);
-    s_ui.menu_new = dialog_button(row, LV_SYMBOL_PLUS "  New game", 275, menu_clicked, (void *)(uintptr_t)MENU_NEW);
-    s_ui.menu_games = dialog_button(row, "Saved games", 275, menu_clicked, (void *)(uintptr_t)MENU_GAMES);
-    row = menu_row(content);
-    s_ui.menu_daily = dialog_button(row, "Puzzle of the day", 275, menu_clicked, (void *)(uintptr_t)MENU_DAILY);
-    s_ui.menu_puzzle = dialog_button(row, "Random puzzle", 275, menu_clicked, (void *)(uintptr_t)MENU_PUZZLE);
-    s_ui.menu_tv = dialog_button(content, LV_SYMBOL_VIDEO "  lichess TV", 560, menu_clicked, (void *)(uintptr_t)MENU_TV);
-    menu_section(content, "Settings");
-    row = menu_row(content);
-    s_ui.menu_wifi = dialog_button(row, "Wi-Fi", 275, menu_clicked, (void *)(uintptr_t)MENU_WIFI);
-    s_ui.menu_account = dialog_button(row, "lichess account", 275, menu_clicked, (void *)(uintptr_t)MENU_ACCOUNT);
-    s_ui.menu_eval = dialog_button(content, s_evalbar_on ? "Eval bar: on" : "Eval bar: off", 560, menu_clicked,
-                                   (void *)(uintptr_t)MENU_EVAL);
+    /* Two columns: games, puzzles and TV on the left; the settings on the right. */
+    lv_obj_t *cols = menu_row(content);
+    lv_obj_set_style_pad_column(cols, 24, 0);
+    lv_obj_t *left = menu_column(cols), *right = menu_column(cols);
+    menu_section(left, "Play");
+    s_ui.menu_new = dialog_button(left, LV_SYMBOL_PLUS "  New game", MENU_BUTTON_W, menu_clicked,
+                                  (void *)(uintptr_t)MENU_NEW);
+    s_ui.menu_games = dialog_button(left, "Saved games", MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_GAMES);
+    s_ui.menu_daily = dialog_button(left, "Puzzle of the day", MENU_BUTTON_W, menu_clicked,
+                                    (void *)(uintptr_t)MENU_DAILY);
+    s_ui.menu_puzzle = dialog_button(left, "Random puzzle", MENU_BUTTON_W, menu_clicked,
+                                     (void *)(uintptr_t)MENU_PUZZLE);
+    s_ui.menu_tv = dialog_button(left, LV_SYMBOL_VIDEO "  lichess TV", MENU_BUTTON_W, menu_clicked,
+                                 (void *)(uintptr_t)MENU_TV);
+    menu_section(right, "Settings");
+    s_ui.menu_wifi = dialog_button(right, "Wi-Fi", MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_WIFI);
+    s_ui.menu_account = dialog_button(right, "lichess account", MENU_BUTTON_W, menu_clicked,
+                                      (void *)(uintptr_t)MENU_ACCOUNT);
+    s_ui.menu_eval = dialog_button(right, s_evalbar_on ? "Eval bar: on" : "Eval bar: off", MENU_BUTTON_W,
+                                   menu_clicked, (void *)(uintptr_t)MENU_EVAL);
+    s_ui.menu_sound = dialog_button(right, sound_text(), MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_SOUND);
+    s_ui.menu_bright = dialog_button(right, bright_text(), MENU_BUTTON_W, menu_clicked,
+                                     (void *)(uintptr_t)MENU_BRIGHT);
     if (lichess_live()) menu_section(content, "A puzzle or lichess TV resigns your lichess game.");
     s_ui.menu_close = lv_msgbox_add_footer_button(mb, "Close");
     style_dialog_button(s_ui.menu_close, 200, menu_clicked, (void *)(uintptr_t)MENU_CLOSE);
@@ -2948,6 +3094,11 @@ void app_ui_create(const char *platform_name)
     lv_label_set_text(s_ui.eval_label, "");
     char on[4] = "";
     s_evalbar_on = hal_storage_get_str("evalbar", on, sizeof(on)) && on[0] == '1';
+    if (hal_storage_get_str("sound", on, sizeof(on)) && on[0] >= '0' && on[0] <= '2') s_sound_level = on[0] - '0';
+    hal_audio_set_volume(SOUND_VOLUMES[s_sound_level]);
+    if (hal_storage_get_str("bright", on, sizeof(on)) && on[0] >= '0' && on[0] <= '3') s_bright_level = on[0] - '0';
+    hal_display_set_brightness(BRIGHT_LEVELS[s_bright_level]);
+    sound_check();                                      /* the board as it starts: silent */
 
     lv_timer_create(poll_timer, 100, NULL);
     update_panel();

@@ -83,6 +83,7 @@ typedef struct {
     lv_obj_t *menu_wifi;
     lv_obj_t *menu_account;
     lv_obj_t *menu_eval;
+    lv_obj_t *menu_sound, *menu_bright;
     lv_obj_t *menu_close;
 
     /* The Wi-Fi box while it is open (else NULL). */

@@ -3,6 +3,7 @@
 #include "freertos/task.h"
 #include <stdio.h>
 #include <string.h>
+#include "hal/audio.h"
 #include "hal/display_input.h"
 #include "hal/platform.h"
 #include "hal/storage.h"
@@ -29,6 +30,7 @@ void app_main(void)
         return;
     }
     if (!hal_storage_init()) ESP_LOGE(TAG, "no file system: games will not be saved");
+    hal_audio_init();
     /* The token set from the setup page if there is one, else the build-time one. */
     if (token_setup_load(CONFIG_TAB5_LICHESS_TOKEN)) ESP_LOGI(TAG, "using the lichess token saved on the Tab5");
     hal_display_lock(0);
