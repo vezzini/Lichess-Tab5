@@ -75,7 +75,7 @@ nav .btn{min-height:40px;padding:0 14px}
         <a class="btn gh-link" href="https://github.com/vezzini/Lichess-Tab5">View on GitHub</a>
         <button class="btn don donate-open" type="button">♥ Donate</button>
       </div>
-      <small>Community project, not affiliated with or endorsed by lichess.org. Free under GPL-3.0-or-later.</small>
+      <small>Community project, not affiliated with or endorsed by lichess.org. Free under the MIT licence.</small>
     </div>
     <div class="tab5"><img src="shots/hero-tab5.webp" width="1622" height="1078" alt="A white M5Stack Tab5 running Lichess-Tab5 in a game against the lichess AI, level 3: board on the left, clocks 4:57 and 4:58, move list and Resign and Draw buttons on the right"></div>
   </div>
@@ -150,7 +150,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="features">
   <div class="wrap">
     <h2>What it does today</h2>
-    <p>Milestones M0 to M5 are done and tested on a Tab5 (board v3). M6, the polish round, is next.</p>
+    <p>Milestones M0 to M5 are done and tested on a Tab5 (board v3). M6, the polish round, is nearly done: sounds, board themes, battery and sleep, crash reports and signed updates over Wi-Fi all run on the Tab5. A final test round is left.</p>
     <div class="feat" id="featGrid"></div>
   </div>
 </section>
@@ -217,13 +217,13 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="install">
   <div class="wrap">
     <h2>Installation, step by step</h2>
-    <p>There are no packaged releases yet, so you either build the firmware yourself (the dev container makes that one command) or flash the binaries that CI builds on every push. Pick your route:</p>
+    <p>The easiest way is to flash a signed release once over USB: after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
     <div class="pick">
+      <a href="#s-ci"><b>Flash a release</b><span>Any OS with Python, no toolchain; updates over Wi-Fi afterwards. Steps 1, 4, 6, 7, 8.</span></a>
       <a href="#s-build"><b>Build and flash</b><span>Linux, or Windows with WSL. Steps 1, 2, 3, 6, 7.</span></a>
-      <a href="#s-ci"><b>Flash a CI build</b><span>Any OS with Python, no toolchain. Steps 1, 4, 6, 7.</span></a>
-      <a href="#s-sim"><b>Just try it</b><span>Desktop simulator, no Tab5 needed. Steps 2, 8.</span></a>
+      <a href="#s-sim"><b>Just try it</b><span>Desktop simulator, no Tab5 needed. Steps 2, 9.</span></a>
     </div>
-    <div class="toc scroll"><a href="#s-need">Requirements</a><a href="#s-container">Dev container</a><a href="#s-build">Build and flash</a><a href="#s-ci">CI build</a><a href="#s-c6">C6 Wi-Fi update</a><a href="#s-wifi">Wi-Fi</a><a href="#s-token">Lichess sign-in</a><a href="#s-sim">Simulator</a><a href="#s-debug">Debugging</a><a href="#s-trouble">Troubleshooting</a></div>
+    <div class="toc scroll"><a href="#s-need">Requirements</a><a href="#s-container">Dev container</a><a href="#s-build">Build and flash</a><a href="#s-ci">Flash a release</a><a href="#s-c6">C6 Wi-Fi update</a><a href="#s-wifi">Wi-Fi</a><a href="#s-token">Lichess sign-in</a><a href="#s-update">Updates</a><a href="#s-sim">Simulator</a><a href="#s-debug">Debugging</a><a href="#s-trouble">Troubleshooting</a></div>
     <div class="steps">
 
       <div class="step" id="s-need">
@@ -233,7 +233,7 @@ nav .btn{min-height:40px;padding:0 14px}
           <li><b>A USB-C data cable.</b> Charge-only cables are the most common reason a flash fails.</li>
           <li><b>2.4 GHz Wi-Fi.</b> The Tab5's ESP32-C6 radio doesn't use 5 GHz.</li>
           <li><b>A free lichess.org account</b> for lichess play, puzzles on your account and TV. Hot-seat play and games against Stockfish work without one.</li>
-          <li>For building: <b>Docker, VS Code</b> and the <b>Dev Containers</b> extension. For flashing a CI build: <b>Python 3</b> with esptool.</li>
+          <li>For building: <b>Docker, VS Code</b> and the <b>Dev Containers</b> extension. For flashing a release: <b>Python 3</b> with esptool.</li>
         </ul>
       </div>
 
@@ -261,12 +261,13 @@ idf.py -C firmware -p /dev/tab5 flash monitor   # Ctrl+] leaves the monitor</cod
 usbipd bind --busid 2-3           # once, in an administrator terminal
 usbipd attach --wsl --busid 2-3   # after each plug-in</code></pre></div>
         <p class="tip">Optional: set Wi-Fi and a lichess token at build time with <code>idf.py -C firmware menuconfig</code> → <i>Lichess-Tab5</i>. They go into <code>firmware/sdkconfig</code>, which git ignores, and <code>set-target</code> recreates that file. Most people set both on the device instead (steps 6 and 7).</p>
+        <p class="tip">Your own builds are not signed, so they don't take updates over Wi-Fi: <b>Updates</b> says "this firmware is not a signed release". Flash a release (step 4) when you want the Tab5 to update itself again.</p>
       </div>
 
       <div class="step" id="s-ci">
-        <h3>Or flash a CI build without a toolchain</h3>
+        <h3>Or flash a release without a toolchain</h3>
         <ol>
-          <li>Open the repository's <a class="act-link" href="https://github.com/vezzini/Lichess-Tab5/actions">Actions</a> tab, pick the latest green <i>CI</i> run on <code>main</code> and download the <b>firmware</b> artifact (you need to be signed in to GitHub). Unzip it.</li>
+          <li>Open the repository's <a href="https://github.com/vezzini/Lichess-Tab5/releases/latest">latest release</a> and download <code>bootloader.bin</code>, <code>partition-table.bin</code>, <code>ota_data_initial.bin</code> and <code>lichess_tab5.bin</code> into one folder.</li>
           <li>Install esptool: <code>python -m pip install --upgrade esptool</code></li>
           <li>Find the Tab5's port:</li>
         </ol>
@@ -276,15 +277,16 @@ usbipd attach --wsl --busid 2-3   # after each plug-in</code></pre></div>
           <div><b>Linux</b><br><code>/dev/ttyACM0</code>, or <code>/dev/tab5</code> with the udev rule. Without it, join the <code>dialout</code> group (<code>uucp</code> on Arch).</div>
         </div>
         <ol start="4">
-          <li>Flash the four images, replacing <code>COM5</code> with your port:</li>
+          <li>In that folder, flash the four images, replacing <code>COM5</code> with your port:</li>
         </ol>
         <div class="cb"><pre><code>python -m esptool --chip esp32p4 -p COM5 -b 921600 write_flash \
-  --flash_mode qio --flash_size 16MB \
+  --flash_mode dio --flash_freq 40m --flash_size 16MB \
   0x2000  bootloader.bin \
   0x8000  partition-table.bin \
   0xf000  ota_data_initial.bin \
   0x20000 lichess_tab5.bin</code></pre></div>
-        <p class="tip">The artifact's <code>flasher_args.json</code> lists the exact offsets and files for that build; if they ever differ from the command above, use the ones in that file. esptool resets the Tab5 into download mode over USB-Serial/JTAG. If it can't connect, try another cable or port, then see M5Stack's Tab5 documentation for entering download mode by hand.</p>
+        <p>On Linux or macOS with the <a href="https://cli.github.com/">GitHub CLI</a>, a clone of the repository does all of this in one go: <code>tools/flash_release.sh</code> (the latest release) or <code>tools/flash_release.sh v0.6.2</code>.</p>
+        <p class="tip">Flashing keeps your Wi-Fi network, lichess token and saved games. The release's <code>flash_args</code> file lists the exact offsets; if they ever differ from the command above, use those. esptool resets the Tab5 into download mode over USB-Serial/JTAG. If it can't connect, try another cable or port, then see M5Stack's Tab5 documentation for entering download mode by hand. The <i>firmware</i> artifact of a green <a class="act-link" href="https://github.com/vezzini/Lichess-Tab5/actions">CI run</a> flashes the same way, but like your own builds it is not signed and takes no updates.</p>
       </div>
 
       <div class="step" id="s-c6">
@@ -332,12 +334,27 @@ idf.py -C firmware -p /dev/tab5 flash monitor  # then put Lichess-Tab5 back</cod
         <p class="tip warn">Good to know: the setup page only runs while the box is open and locks after 5 wrong codes, but it is plain HTTP, so the token crosses your local network unencrypted. The token and the Wi-Fi password are stored on the Tab5 in plain text (NVS); flash and NVS encryption are deliberately not part of this project. Use it on a network you trust, and revoke the token if you give the device away.</p>
       </div>
 
+      <div class="step" id="s-update">
+        <h3>Keep it up to date over Wi-Fi</h3>
+        <div class="inline">
+          <img src="shots/updates.png" width="1280" height="720" alt="Updates box: Version 0.7.0 is out; this is 0.6.0, with the release notes and Later and Install buttons" loading="lazy">
+          <div>
+            <ol>
+              <li>Open the menu and choose <b>Updates</b>. The Tab5 asks GitHub for the latest release and shows its version and notes.</li>
+              <li>Tap <b>Install</b>. The download takes under a minute, then the Tab5 restarts into the new version.</li>
+            </ol>
+            <p>Updates are not offered during a lichess game, and a game in progress is saved first. Wi-Fi, token and saved games stay.</p>
+          </div>
+        </div>
+        <p class="tip">The Tab5 installs an update only if it is signed with the same key as the release it runs now, so nobody else can push firmware to it. A new version must run for 20 seconds before it's kept; if it crashes before that, the Tab5 goes back to the version before. Forks set their own repository and key: see <code>docs/releasing.md</code>.</p>
+      </div>
+
       <div class="step" id="s-sim">
         <h3>Try it in the desktop simulator</h3>
         <p>The same UI, rules, engine and lichess code builds as a 1280×720 desktop window, with the mouse as your finger. Inside the dev container, or on any Linux with SDL2 and libcurl installed:</p>
         <div class="cb"><pre><code>cmake -S sim -B sim/build -G Ninja &amp;&amp; cmake --build sim/build
 ./sim/build/lichess_tab5_sim
-ctest --test-dir sim/build      # optional: 13 unit and UI test suites</code></pre></div>
+ctest --test-dir sim/build      # optional: 16 unit and UI test suites</code></pre></div>
         <ul>
           <li>The simulator uses your PC's internet connection; no Wi-Fi setup.</li>
           <li>Sign in with <code>LICHESS_TOKEN=lip_… ./sim/build/lichess_tab5_sim</code>, or through the menu: the setup page runs on <code>http://localhost:8080/</code>.</li>
@@ -361,7 +378,9 @@ riscv32-esp-elf-gdb -ex "target extended-remote :3333" -ex "mon reset halt" \
           <li><b>esptool can't connect:</b> use a data cable and another USB port; close any open serial monitor first.</li>
           <li><b>Wi-Fi scans but never connects, or RPC timeouts in the log:</b> update the C6 firmware (step 5).</li>
           <li><b>"Token rejected" or a missing permission:</b> create a new token with the link in step 7; it needs <code>board:play</code> and <code>challenge:write</code>.</li>
-          <li><b>Engine errors in a game against the computer:</b> both free Stockfish services are down or unreachable. The message names each one's reason; try again later or play the lichess AI instead.</li>
+          <li><b>Engine errors in a game against the computer:</b> stockfish.online is down or unreachable. The message gives the reason; tap Retry, try again later or play the lichess AI instead.</li>
+          <li><b>Updates says "this firmware is not a signed release":</b> the Tab5 runs your own or a CI build. Flash a release once (step 4).</li>
+          <li><b>"The Tab5 restarted" after a crash:</b> the report is in <code>crash.log</code> and on the serial log at that start. Please attach it to an issue.</li>
           <li><b>Wi-Fi dropped mid-game:</b> the Tab5 reconnects and offers to resume games still running on lichess.</li>
           <li><b>Anything else:</b> open an issue with the serial log from <code>idf.py monitor</code> and your Tab5's board version.</li>
         </ul>
@@ -398,10 +417,10 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 12p
 <section id="licenses">
   <div class="wrap">
     <h2>Free software, all of it</h2>
-    <p>You may use, study, change and share Lichess-Tab5, commercially too. If you distribute a changed version, its source must stay open under the same terms.</p>
+    <p>You may use, study, change and share Lichess-Tab5, commercially too, in open or closed projects. The only condition is to keep the copyright notice and the licence text.</p>
     <div class="lic">
-      <div>Source code and firmware<b>GPL-3.0-or-later</b><span>Every Tab5 owner is entitled to the source of what runs on their device, and improvements stay open, in the same spirit as lichess (AGPL-3.0). All bundled components use licenses compatible with GPLv3.</span></div>
-      <div>Website, docs and artwork<b>CC BY-SA 4.0</b><span>This page, the logo and the documentation. Share and adapt them with credit, under the same license.</span></div>
+      <div>Source code and firmware<b>MIT</b><span>The firmware, simulator, tests and tools in the repository (<code>LICENSE</code>), apart from the third-party parts.</span></div>
+      <div>Website, docs and logo<b>MIT</b><span>This page, the documentation and the logo are part of the repository and under the same licence.</span></div>
       <div>Third-party parts<b>Their own licenses</b><span>Listed below. Their license texts are kept next to the code, such as <code>assets/pieces/cburnett/LICENSE</code> and <code>src/chess_core/third_party/chess-library/LICENSE</code>.</span></div>
     </div>
     <h3>Third-party components, services and references</h3>
@@ -430,7 +449,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 12p
       <div class="num">
         <div><b>6</b><span>milestones planned</span></div>
         <div><b>5</b><span>done and tested on a Tab5</span></div>
-        <div><b>13</b><span>test suites in CI</span></div>
+        <div><b>16</b><span>test suites in CI</span></div>
       </div>
       <p class="note">The logo was also made with AI. The Tab5 in the hero picture is a rendering based on the real device's proportions, and the Tab5 picture in the hardware section combines an M5Stack product photo with a real screenshot. The screenshots are not AI images; they come from the app itself.</p>
     </div>
@@ -470,7 +489,7 @@ footer a{color:#f3e9d8}
 </section>
 <footer>
   <div class="wrap">
-    <span>Lichess-Tab5 · code GPL-3.0-or-later · site and artwork CC BY-SA 4.0 · not affiliated with lichess.org</span>
+    <span>Lichess-Tab5 · MIT licence · not affiliated with lichess.org</span>
     <span><a href="https://github.com/vezzini/Lichess-Tab5">GitHub</a> · <a href="https://github.com/vezzini/Lichess-Tab5/issues">Report an issue</a> · <a href="https://lichess.org/api">Lichess API</a></span>
   </div>
 </footer>
@@ -508,11 +527,16 @@ const F=[
 ['Two players, one board','Hot-seat games with full rules, undo, threefold repetition and mate detection, no network needed.','M1'],
 ['Made for touch','Drag and drop or tap-tap, legal-move dots, capture rings, last-move and check highlights, promotion picker, board flip.','M1'],
 ['Set up on the device','Wi-Fi scan and join, and lichess sign-in from your phone with a QR code. No cables or config files.','M3–M5'],
-['Coming next','Sounds, board themes, battery and sleep, OTA updates and crash logging.','M6',1],
+['Sounds','Made in code, no sound files: a wooden knock for a move, two for a capture, tones for check, a warning when your lichess clock runs low, and a short tune when a game ends. Loud, soft or off.','M6'],
+['Board themes and brightness','Brown, Blue, Green, Grey and Purple boards, and four brightness levels. The Tab5 remembers your choice.','M6'],
+['Battery and sleep','Battery level beside the menu button, with a bolt while charging. The screen dims after 2 minutes and turns off after 5, but never during a lichess game. Power off from the menu.','M6'],
+['Updates over Wi-Fi','Menu → Updates installs the latest release from GitHub. Releases are signed, and a version that fails to start goes back to the one before.','M6'],
+['Crash reports','After a crash the Tab5 says so at the next start and keeps a report in crash.log for a bug report.','M6'],
+['Coming next','A final round of tests on the Tab5 to close M6.','M6',1],
 ];
 $('#featGrid').innerHTML=F.map(f=>`<div><b>${f[0]}</b><span>${f[1]}</span><br><em class="${f[3]?'plan':''}">${f[3]?'Planned · ':'Done · '}${f[2]}</em></div>`).join('');
 
-const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through stockfish.online',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, OTA updates, crash logging',0]];
+const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through stockfish.online',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, crash reports and signed OTA updates done; final device test left',0]];
 $('#roadmapList').innerHTML=R.map(r=>`<div class="rm"><b>${r[0]}</b><strong>${r[1]}</strong><span>${r[2]}</span><i class="${r[3]?'':'next'}">${r[3]?'Done':'Next'}</i></div>`).join('');
 
 const L=[
@@ -528,6 +552,7 @@ const L=[
 ['<a href="https://curl.se/">libcurl</a>','HTTPS in the simulator','curl license (MIT-style)'],
 ['<a href="https://lichess.org/api">Lichess API</a>','Accounts, AI and online games, events, puzzles, TV, cloud eval','Online service, used under lichess\'s API terms; lichess (lila) is AGPL-3.0-or-later, no code copied'],
 ['<a href="https://stockfish.online">stockfish.online</a>','Stockfish moves for games against the computer and hint fallback','Free third-party service; its own terms'],
+['<a href="https://docs.github.com/en/repositories/releasing-projects-on-github">GitHub Releases</a>','Signed firmware updates, downloaded over Wi-Fi','Online service, GitHub\'s terms'],
 ['<a href="https://stockfishchess.org/">Stockfish</a>','The engine behind all of the above, running on their servers','GPL-3.0; not included in the firmware'],
 ['<a href="https://github.com/espressif/esptool">esptool</a>, OpenOCD','Flashing and debugging (tools, not shipped)','GPL-2.0-or-later'],
 ];
@@ -545,7 +570,10 @@ const SH=[
 ['learn','hint','Best-move hint','The suggested move is highlighted on the board, from lichess cloud eval at depth 22.'],
 ['learn','review','Game review','Step through a saved game move by move and ask for the best move in any position.'],
 ['watch','lichess-tv','Lichess TV','The featured game live, with titles, ratings and both clocks.'],
-['setup','menu','Menu','New game, saved games, puzzles, TV, Wi-Fi, lichess account and the eval bar switch.'],
+['setup','menu','Menu','Three columns: play (new game, saved games, puzzles, TV), settings (eval bar, sound, brightness, board) and the device (Wi-Fi, lichess account, updates, power off).'],
+['setup','updates','Updates over Wi-Fi','The latest release from GitHub with its notes. Install downloads it and restarts the Tab5.'],
+['setup','battery','Battery','The battery level by the menu button; on USB a bolt shows it is charging.'],
+['play','board-blue','Board themes','The Blue board, one of five themes beside Brown, Green, Grey and Purple.'],
 ['setup','token-setup','Lichess sign-in','Scan the QR code with your phone and paste your token there; no typing tokens on the Tab5.'],
 ['setup','saved-games','Saved games','Every game is kept as a PGN file with players, result and date.'],
 ];
