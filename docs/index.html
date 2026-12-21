@@ -325,6 +325,7 @@ idf.py -C firmware -p /dev/tab5 flash monitor  # then put Lichess-Tab5 back</cod
             </ol>
           </div>
         </div>
+        <p class="tip"><b>Android phone with the Lichess app installed:</b> Android hands lichess.org links to the app instead of the browser, so the link to the token form ends up in the app, where you can't create a token. Before you scan the QR code, turn off automatic links for the app: <i>Settings → Apps → Lichess → Open by default</i> and switch off <i>Open supported links</i> (the wording varies a little between phone makers). Switch it back on once the Tab5 is signed in. Alternatively, long-press the token link on the setup page and open it in Chrome.</p>
         <p>If you'd rather create the token first, this link opens lichess's form with the two permissions the client needs, <code>board:play</code> and <code>challenge:write</code>:</p>
         <p><a class="btn pri" href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&amp;scopes[]=challenge:write&amp;description=Lichess-Tab5">Create a token on lichess.org</a></p>
         <p>Sign out in the same box, or revoke the token on lichess.org under Preferences → API access tokens.</p>
