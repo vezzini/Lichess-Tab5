@@ -29,7 +29,7 @@ Lichess (lila) is a Scala server with a TypeScript browser front end. It can't r
 - **Framework:** ESP-IDF 5.x (exact version pinned in the dev container, see 3a) with **LVGL 9** for the UI, and the M5Stack Tab5 BSP / M5GFX for display, touch and power. Arduino with M5Unified works for a quick prototype, but use ESP-IDF for the real app: you need control over streaming HTTPS, tasks, PSRAM and security.
 - **Chess rules:** a C++ rules library on the device for legal-move generation, SAN/UCI conversion, FEN/PGN and check/mate/draw detection. Candidates: `Disservin/chess-library` (header-only C++17) or `thc`. Do the validation locally so illegal drops snap back instantly, without a network round trip.
 - **Networking:** `esp_http_client` + mbedTLS with the certificate bundle. For streaming you need a long-lived HTTPS GET that reads **NDJSON** line by line. Use the cJSON library for parsing.
-- **Persistence:** NVS for settings and the API token (with NVS encryption), and LittleFS for assets and saved PGNs.
+- **Persistence:** NVS for settings and the API token (plain text, not encrypted), and LittleFS for assets and saved PGNs.
 
 ## 3a. Toolchain and dev environment
 
@@ -167,7 +167,7 @@ src/
 firmware/components/hal_esp/
                  http_client  esp_http_client + mbedTLS, reconnect/backoff, 429 handling
                  platform     Wi-Fi (esp_wifi_remote via C6), battery %, dimming, sleep
-                 storage      NVS settings + token (encrypted), LittleFS assets/PGN
+                 storage      NVS settings + token (plain), LittleFS assets/PGN
                  audio        ES8388 sound effects
                  display_input BSP / M5GFX panel + touch
 sim/hal_pc/      libcurl, files, SDL display/mouse/audio
@@ -181,7 +181,7 @@ Task layout (FreeRTOS):
 ## 6. Lichess API flows
 
 **Authentication**
-- MVP: a personal API token with scopes `board:play`, `challenge:write`, `puzzle:read`, created on lichess.org. Enter it once: either type it on the on-screen keyboard or, better, provision it through a small captive web page the Tab5 serves during setup. Store it encrypted in NVS.
+- MVP: a personal API token with scopes `board:play`, `challenge:write`, `puzzle:read`, created on lichess.org. Enter it once: either type it on the on-screen keyboard or, better, provision it through a small captive web page the Tab5 serves during setup. Store it in NVS (plain text; no NVS encryption).
 - Later: the OAuth2 PKCE flow. Show a QR code, the user logs in on their phone, and a redirect goes to the device's setup page.
 
 **Play vs AI (option A)**
@@ -213,7 +213,7 @@ Task layout (FreeRTOS):
 | M3 | Lichess login + play vs AI | Token provisioning, challenge AI, NDJSON game stream, moves, clocks, resign/draw | 1–2 w |
 | M4 | Online play | Seek / challenge friends, event stream, reconnect and resync after a Wi-Fi drop | 1–2 w |
 | M5 | Lichess extras | Puzzles, TV, cloud-eval hints, eval bar, game review | 2 w |
-| M6 | Polish & hardening | Sounds, themes, battery/sleep, OTA updates, crash logging (no secure boot or flash encryption) | 1–2 w |
+| M6 | Polish & hardening | Sounds, themes, battery/sleep, OTA updates, crash logging (no secure boot, flash or NVS encryption) | 1–2 w |
 
 ## 9. Risks and mitigations
 
@@ -222,7 +222,7 @@ Task layout (FreeRTOS):
 - **Touch / display IC variants:** detect the panel at boot via the BSP and pin the M5GFX/BSP versions.
 - **Memory:** keep TLS buffers in internal RAM where required and everything else in PSRAM. Two concurrent TLS sessions is the realistic maximum.
 - **Lichess ToS / naming:** don't call the product "lichess". Credit lichess and the asset licenses (cburnett pieces are CC BY-SA). Never store the user's password; use only a token/OAuth.
-- **Security (RED 3.3 / EN 18031 if ever sold):** token in encrypted NVS, signed OTA, TLS certificate validation, and no debug console in release builds. Secure boot and flash encryption are left out of the plan.
+- **Security (RED 3.3 / EN 18031 if ever sold):** signed OTA, TLS certificate validation, and no debug console in release builds. Secure boot, flash encryption and NVS encryption are left out of the plan: the token and the Wi-Fi password stay in plain text in NVS, and nothing burns eFuses.
 
 ## 10. Next steps
 

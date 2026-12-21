@@ -25,7 +25,7 @@ and fetched by `sim/CMakeLists.txt` for the simulator.
   - At build time, as a fallback: menuconfig → Lichess-Tab5 → lichess API
     token, kept in the git-ignored `firmware/sdkconfig`. A token saved from
     the browser comes first. Either way the token is stored in plain text
-    until M6 (encrypted NVS).
+    (NVS, not encrypted).
   - In the simulator `$LICHESS_TOKEN` comes before the saved token.
 - `lichess_sign_in`: `POST /api/token/test` (is the token valid, and which
   scopes does it have?), then `GET /api/account` (the username as written).
@@ -139,7 +139,7 @@ the simulator so far.
 - Wi-Fi (`src/setup/wifi_setup.c`): the box scans for networks (strongest
   first, open ones marked); a tap asks for the password on the on-screen
   keyboard (Show / Hide) and joins. A network that works is saved (NVS, not
-  encrypted until M6) and used at boot ahead of the one set at build time;
+  encrypted) and used at boot ahead of the one set at build time;
   one that does not goes back to the network the Tab5 was on. A join leaves
   the current network first (the driver ignores a connect while associated)
   and gives up at the first refusal of the password.
@@ -191,5 +191,5 @@ eval bar on, reviewing a saved game, and the Wi-Fi settings. Switching the
 Tab5 off with the power button while on USB gives a few watchdog restarts
 instead; that is the Tab5's power circuit, not the app.
 
-Next: M6, polish and hardening (no secure boot or flash encryption).
+Next: M6, polish and hardening (no secure boot, flash or NVS encryption).
 

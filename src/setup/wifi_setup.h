@@ -3,7 +3,7 @@
 //
 // A join that fails goes back to the network the device was on, so a typo
 // in a password does not leave it offline. The password is kept in the
-// device's storage (NVS), not encrypted until M6.
+// device's storage (NVS), not encrypted.
 #pragma once
 #include "hal/platform.h"
 #include <stdbool.h>

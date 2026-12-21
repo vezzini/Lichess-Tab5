@@ -42,7 +42,7 @@ const char *hal_storage_files_root(void)
     return ROOT;
 }
 
-/* Settings in NVS (not encrypted until M6). Values are never logged. */
+/* Settings in NVS (not encrypted). Values are never logged. */
 bool hal_storage_get_str(const char *key, char *out, size_t out_len)
 {
     nvs_handle_t h;

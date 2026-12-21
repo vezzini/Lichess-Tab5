@@ -1,4 +1,4 @@
-// HAL: persistence. firmware -> NVS (encrypted) + LittleFS; sim -> files in ~/.tab5chess
+// HAL: persistence. firmware -> NVS + LittleFS; sim -> files in ~/.tab5chess
 // (M1 implements the files side: hal_storage_init and hal_storage_files_root.)
 #pragma once
 #include <stddef.h>
@@ -14,7 +14,7 @@ bool hal_storage_init(void);
 /** Small settings (keys up to 15 characters): NVS namespace "tab5" on the
  *  device, the file <files root>/<key> in the sim. get_str is false if the
  *  key was never set; an empty value counts as set. Values are not logged.
- *  NVS is not encrypted until M6. */
+ *  NVS is not encrypted. */
 bool hal_storage_get_str(const char *key, char *out, size_t out_len);
 bool hal_storage_set_str(const char *key, const char *value);
 bool hal_storage_erase(const char *key);
