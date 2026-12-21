@@ -39,6 +39,9 @@ bool hal_power_external(void);
 /** Switch the device off. Returns only if it cannot (on USB power, the sim). */
 bool hal_power_off(void);
 uint64_t hal_time_ms(void);           /* monotonic */
+/** After a start that followed a crash (a panic, a watchdog, a brown-out): a
+ *  one-line summary, and true. The details are in crash.log in the files. */
+bool hal_crash_last(char *out, size_t len);
 
 #ifdef __cplusplus
 }

@@ -18,6 +18,14 @@ menu "Lichess-Tab5"
             Personal API token with the scopes board:play and challenge:write
             (lichess.org/account/oauth/token). Like the Wi-Fi password it lands
             in firmware/sdkconfig, which git ignores, and in the firmware image
-            in plain text. Encrypted storage comes with M6.
+            in plain text (no encrypted storage: see the plan).
+
+    config TAB5_CRASH_TEST
+        bool "Crash on purpose, to test crash logging"
+        default n
+        help
+            30 s after a start that did not follow a crash, the firmware
+            calls abort(). The next start reports it (crash_log_esp.c), and
+            does not crash again. Only for testing: leave it off.
 
 endmenu

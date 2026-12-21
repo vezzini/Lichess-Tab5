@@ -2,6 +2,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "hal/audio.h"
 #include "hal/display_input.h"
@@ -12,6 +13,7 @@
 #include "setup/token_setup.h"
 #include "setup/wifi_setup.h"
 #include "app_ui.h"
+#include "crash_log.h"
 #include "sdkconfig.h"
 
 static bool joining(void)
@@ -25,11 +27,14 @@ static const char *TAG = "main";
 
 void app_main(void)
 {
+    crash_log_init();
     ESP_LOGI(TAG, "Lichess-Tab5 starting");
     if (!hal_display_init()) {
         return;
     }
-    if (!hal_storage_init()) ESP_LOGE(TAG, "no file system: games will not be saved");
+    bool files = hal_storage_init();
+    if (!files) ESP_LOGE(TAG, "no file system: games will not be saved");
+    crash_log_save(files ? hal_storage_files_root() : NULL);
     hal_audio_init();
     hal_power_init();
     /* The token set from the setup page if there is one, else the build-time one. */
@@ -60,6 +65,14 @@ void app_main(void)
     int idle_s = 0, quiet_fails = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
+#if CONFIG_TAB5_CRASH_TEST
+        static int crash_in_s = 30;                     /* testing crash logging: see Kconfig */
+        char crashed[8];
+        if (--crash_in_s == 0 && !hal_crash_last(crashed, sizeof(crashed))) {
+            ESP_LOGW(TAG, "TAB5_CRASH_TEST: crashing on purpose");
+            abort();
+        }
+#endif
         bool up = hal_wifi_connected();
         idle_s++;
         if (!up && joining()) {

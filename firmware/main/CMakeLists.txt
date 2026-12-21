@@ -12,6 +12,7 @@ idf_component_register(
         "hal_web_esp.c"
         "hal_audio_esp.c"
         "hal_power_esp.c"
+        "crash_log_esp.c"
         "${SHARED}/power/battery.c"
         "${SHARED}/audio/sound_synth.c"
         "${SHARED}/ui/app_ui.c"
@@ -40,3 +41,6 @@ idf_component_register(
 
 # Generated LVGL image sources (src/board_view/pieces) include "lvgl.h" only with this defined.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
+
+# crash_log_esp.c notes a panic before the usual handler prints it and restarts.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

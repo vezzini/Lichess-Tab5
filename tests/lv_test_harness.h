@@ -83,6 +83,7 @@ static inline void drag_points(lv_point_t a, lv_point_t b)
 static inline void tap_obj(lv_obj_t *obj)
 {
     lv_area_t a;
+    lv_obj_update_layout(obj);                  /* a box that has just opened: lay it out first */
     lv_obj_get_coords(obj, &a);
     lv_point_t p = { (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2 };
     tap_point(p);

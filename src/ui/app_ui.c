@@ -1800,6 +1800,23 @@ static void power_clicked(lv_event_t *e)
     }
 }
 
+/* After a crash, say so once at start-up (in the power box's place: a
+ * device matter, and nothing else is open yet). */
+static void show_crash_box(void)
+{
+    char what[160];
+    if (s_ui.power || !hal_crash_last(what, sizeof(what))) return;
+    lv_obj_t *mb = new_box("The Tab5 restarted", 760);
+    s_ui.power = mb;
+    lv_obj_t *l = lv_label_create(lv_msgbox_get_content(mb));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_label_set_text_fmt(l, "%s\nThe details are saved in crash.log on the Tab5.", what);
+    s_ui.power_no = lv_msgbox_add_footer_button(mb, "Close");
+    style_dialog_button(s_ui.power_no, 200, power_clicked, (void *)(uintptr_t)false);
+    finish_footer(mb, s_ui.power_no);
+}
+
 static void open_power_box(void)
 {
     if (s_ui.power) return;
@@ -3363,6 +3380,7 @@ void app_ui_create(const char *platform_name)
     lv_timer_create(poll_timer, 100, NULL);
     update_panel();
     update_eval_bar();
+    show_crash_box();
 }
 
 void app_ui_set_status(const char *text, bool ok)

@@ -1452,6 +1452,18 @@ static void test_power(void)
     CHECK(hidden(ui->battery));
 }
 
+/* A start after a crash says so (SIM_CRASH, set before app_ui_create). */
+static void test_crash_box(void)
+{
+    CHECK(ui->power != NULL);
+    CHECK(app_ui_sleep_level() == 0);
+    shot("40_crash");
+    tap_obj(ui->power_no);
+    run(100);
+    CHECK(ui->power == NULL);
+    unsetenv("SIM_CRASH");
+}
+
 int main(void)
 {
     char dir[] = "/tmp/app_ui_test.XXXXXX";
@@ -1464,10 +1476,12 @@ int main(void)
     engine_job_seed(1);
     engine_eval_set_interval_ms(0);
     harness_init();
+    setenv("SIM_CRASH", "It restarted after a panic (LoadProhibited) in task lvgl, at 0x40012345.", 1);
     app_ui_create("Test");
     ui = app_ui_handles();
     run(50);
 
+    test_crash_box();
     test_start();
     test_moves_and_undo();
     test_checkmate();

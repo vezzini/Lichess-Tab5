@@ -241,3 +241,18 @@ during a lichess game in `tests/app_ui_test.c`.
 Tests: `tests/battery_test.c`; the battery shown, dimming, the screen off and
 the waking touch, and switching off in `tests/app_ui_test.c`.
 
+- Crash logging (step 4): `crash_log_esp.c` keeps the last 3 KB of log lines
+  in RAM that a reset leaves alone, and a panic adds its reason, the task
+  and the program counter, return address and stack pointer (for abort(),
+  its message with the caller's address). At the next start after a panic,
+  a watchdog or a brown-out, the report goes over USB and is appended to
+  `crash.log` on the storage partition (the newest 16 KB are kept), and the
+  screen says "The Tab5 restarted" with a one-line summary. Look up the
+  addresses with `riscv32-esp-elf-addr2line -e build/lichess_tab5.elf`
+  from the same build (the report names its ELF). There is no core dump: it
+  would need a partition taken from the saved games. To try it, turn on
+  "Crash on purpose" (`TAB5_CRASH_TEST`) in menuconfig: the firmware aborts
+  30 s after a start that did not follow a crash.
+
+Tests: the box after a crash in `tests/app_ui_test.c` (`SIM_CRASH`).
+

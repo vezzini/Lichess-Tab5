@@ -79,6 +79,15 @@ static int s_power_offs;
 bool hal_power_off(void) { s_power_offs++; return false; }   /* the sim cannot switch off */
 int hal_power_sim_offs(void) { return s_power_offs; }
 
+/* SIM_CRASH=<text> pretends the last start ended in a crash. */
+bool hal_crash_last(char *out, size_t len)
+{
+    const char *c = getenv("SIM_CRASH");
+    if (!c || !*c || !len) return false;
+    snprintf(out, len, "%s", c);
+    return true;
+}
+
 uint64_t hal_time_ms(void)
 {
     struct timespec ts;
