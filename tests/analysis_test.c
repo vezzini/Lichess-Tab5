@@ -20,8 +20,8 @@ static int g_failures;
     "\"depth\":22,\"pvs\":[{\"moves\":\"e2e4 c7c5 c2c3 g8f6 e4e5 f6d5 d2d4\",\"cp\":18}]}"
 #define CLOUD_MATE \
     "{\"fen\":\"x\",\"knodes\":1,\"depth\":40,\"pvs\":[{\"moves\":\"d8h4\",\"mate\":-1}]}"
-#define CHESSAPI_E4 \
-    "{\"type\":\"bestmove\",\"move\":\"c7c5\",\"depth\":14,\"eval\":0.31,\"mate\":null}"
+#define STOCKFISH_E4 \
+    "{\"success\":true,\"evaluation\":0.31,\"mate\":null,\"bestmove\":\"bestmove c7c5 ponder g1f3\"}"
 
 static void test_parse(void)
 {
@@ -41,7 +41,7 @@ static void test_parse(void)
     CHECK(!lichess_cloud_eval_parse(200, "not json", &m, err, sizeof(err)));
 }
 
-static engine_fallback_t s_fb = { &lichess_cloud_eval, &engine_chessapi, 0, 0 };
+static engine_fallback_t s_fb = { &lichess_cloud_eval, &engine_stockfish, 0, 0 };
 static const engine_provider_t s_analysis = { "analysis", engine_fallback_best_move, &s_fb };
 
 static bool wait_result(engine_eval_result_t *r)
@@ -72,19 +72,19 @@ static void test_runner(void)
     /* It does not: Stockfish answers. */
     fake_http_reset();
     fake_http_reply_for("/api/cloud-eval", 404, "{\"error\":\"No cloud evaluation available for that position\"}");
-    fake_http_reply_for("chess-api.com", 200, CHESSAPI_E4);
+    fake_http_reply_for("stockfish.online", 200, STOCKFISH_E4);
     CHECK(engine_eval_ask(&s_analysis, AFTER_E4, 14));
     CHECK(wait_result(&r) && r.ok && strcmp(r.fen, AFTER_E4) == 0);
     CHECK(strcmp(r.move.uci, "c7c5") == 0 && r.move.has_eval && r.move.eval_cp == 31);
-    CHECK(strcmp(r.move.source, "chess-api.com") == 0);
+    CHECK(strcmp(r.move.source, "Stockfish") == 0 && r.move.depth == 14);
 
     /* Neither: the reason. */
     fake_http_reset();
     fake_http_reply_for("/api/cloud-eval", -1, "");
-    fake_http_reply_for("chess-api.com", -1, "");
+    fake_http_reply_for("stockfish.online", -1, "");
     CHECK(engine_eval_ask(&s_analysis, START, 14));
     CHECK(wait_result(&r) && !r.ok);
-    CHECK(strcmp(r.err, "lichess.org did not answer; chess-api.com did not answer") == 0);
+    CHECK(strcmp(r.err, "lichess.org did not answer; stockfish.online did not answer") == 0);
 
     /* Questions asked one after the other: only the newest is answered. */
     fake_http_reset();

@@ -1,5 +1,5 @@
-// Tests for src/engine: chess-api.com reply parsing (bodies as the service
-// sends them, including its errors and a gateway timeout), levels, the
+// Tests for src/engine: stockfish.online reply parsing (bodies as the
+// service sends them, including its errors), the fallback, levels, the
 // random mover, and engine_job on its background thread. No network.
 #include "chess_core/chess_core.h"
 #include "engine/engine.h"
@@ -11,50 +11,6 @@
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { \
     printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); g_failures++; } } while (0)
-
-static void test_parse(void)
-{
-    engine_move_t m;
-    char err[96];
-
-    /* The example reply from the chess-api.com documentation. */
-    static const char ok[] =
-        "{\"text\":\"Move b7 \xe2\x86\x92 b8 (b8=Q+): [-11.62]. Black is winning. Depth 12.\","
-        "\"eval\":-11.62,\"move\":\"b7b8q\",\"fen\":\"8/1P1R4/n1r2B2/3Pp3/1k4P1/6K1/Bppr1P2/2q5 w - - 0 1\","
-        "\"depth\":12,\"winChance\":1.3672836783305158,"
-        "\"continuationArr\":[\"a6c5\",\"b7b8q\",\"c6b6\",\"b8b6\",\"b4a3\"],\"mate\":null,"
-        "\"centipawns\":\"-1162\",\"san\":\"b8=Q+\",\"lan\":\"b7b8q\",\"turn\":\"w\",\"color\":\"w\","
-        "\"piece\":\"p\",\"flags\":\"np\",\"isCapture\":false,\"isCastling\":false,\"isPromotion\":true,"
-        "\"from\":\"b7\",\"to\":\"b8\",\"fromNumeric\":\"27\",\"toNumeric\":\"28\",\"taskId\":\"0k1pkg83g\","
-        "\"time\":10677,\"type\":\"move\"}";
-    CHECK(engine_chessapi_parse(200, ok, &m, err, sizeof(err)));
-    CHECK(strcmp(m.uci, "b7b8q") == 0);
-    CHECK(m.depth == 12);
-    CHECK(m.has_eval && m.eval_cp == -1162);
-    CHECK(!m.has_mate);
-
-    static const char mate[] = "{ \"type\": \"bestmove\", \"move\": \"f7f8\", \"depth\": 5, \"mate\": 1, \"eval\": 1000 }";
-    CHECK(engine_chessapi_parse(200, mate, &m, err, sizeof(err)));
-    CHECK(strcmp(m.uci, "f7f8") == 0 && m.has_mate && m.mate == 1);
-
-    /* What the service answers for a bad FEN (seen on 2026-12-19). */
-    static const char bad_fen[] = "{\n  \"type\": \"error\",\n  \"error\": \"INVALID_FEN\",\n"
-                                  "  \"text\": \"Invalid FEN: castling availability is invalid\"\n}";
-    CHECK(!engine_chessapi_parse(200, bad_fen, &m, err, sizeof(err)));
-    CHECK(strcmp(err, "chess-api.com: Invalid FEN: castling availability is invalid") == 0);
-
-    /* nginx in front of it when the engine does not answer (also seen). */
-    static const char gateway[] = "<html>\n<head><title>504 Gateway Time-out</title></head>\n</html>\n";
-    CHECK(!engine_chessapi_parse(504, gateway, &m, err, sizeof(err)));
-    CHECK(strcmp(err, "chess-api.com: HTTP 504") == 0);
-
-    CHECK(!engine_chessapi_parse(-1, "", &m, err, sizeof(err)));
-    CHECK(strcmp(err, "chess-api.com did not answer") == 0);   /* no connection or timeout */
-
-    CHECK(!engine_chessapi_parse(200, "{\"type\":\"move\",\"move\":null}", &m, err, sizeof(err)));
-    CHECK(strcmp(err, "chess-api.com: no move in the reply") == 0);
-    CHECK(!engine_chessapi_parse(200, "", &m, err, sizeof(err)));
-}
 
 /* Replies seen from stockfish.online on 2026-12-19. */
 static void test_parse_stockfish_online(void)
@@ -140,9 +96,10 @@ static void test_fallback(void)
 static void test_levels(void)
 {
     CHECK(engine_level(0).depth == engine_level(1).depth);       /* clamped */
-    CHECK(engine_level(99).depth == 18);
+    CHECK(engine_level(99).depth == 15);                          /* stockfish.online's maximum */
     for (int l = ENGINE_LEVEL_MIN + 1; l <= ENGINE_LEVEL_MAX; l++) {
         CHECK(engine_level(l).depth >= engine_level(l - 1).depth);
+        CHECK(engine_level(l).depth >= 6 && engine_level(l).depth <= 15);   /* stockfish.online */
         CHECK(engine_level(l).random_pct <= engine_level(l - 1).random_pct);
     }
     CHECK(engine_level(8).random_pct == 0 && engine_level(7).random_pct == 0);
@@ -214,7 +171,7 @@ static void test_job(void)
     CHECK(engine_job_poll(&m, err, sizeof(err)) == ENGINE_JOB_IDLE);
     CHECK(engine_job_start(&counter, start, 8));
     CHECK(wait_job(&m, err, sizeof(err)) == ENGINE_JOB_DONE);
-    CHECK(strcmp(m.uci, "e2e4") == 0 && m.depth == 18);  /* level 8 asks depth 18 */
+    CHECK(strcmp(m.uci, "e2e4") == 0 && m.depth == 15);  /* level 8 asks depth 15 */
     CHECK(engine_job_poll(&m, err, sizeof(err)) == ENGINE_JOB_IDLE);   /* reported once */
 
     slow_fail = true;
@@ -242,7 +199,6 @@ static void test_job(void)
 
 int main(void)
 {
-    test_parse();
     test_parse_stockfish_online();
     test_fallback();
     test_levels();

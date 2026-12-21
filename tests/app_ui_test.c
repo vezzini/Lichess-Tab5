@@ -967,7 +967,7 @@ static void test_tv(void)
 #define CLOUD_START \
     "{\"fen\":\"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -\",\"knodes\":13683," \
     "\"depth\":22,\"pvs\":[{\"moves\":\"e2e4 c7c5 c2c3 g8f6 e4e5 f6d5 d2d4\",\"cp\":18}]}"
-#define CHESSAPI_C5 "{\"type\":\"bestmove\",\"move\":\"c7c5\",\"depth\":14,\"eval\":-1.5,\"mate\":null}"
+#define STOCKFISH_C5 "{\"success\":true,\"evaluation\":-1.5,\"mate\":null,\"bestmove\":\"bestmove c7c5\"}"
 #define NO_CLOUD "{\"error\":\"No cloud evaluation available for that position\"}"
 
 static bool eval_shown(void) { return strcmp(lv_label_get_text(ui->eval_label), "+0.2") == 0; }
@@ -1005,7 +1005,7 @@ static void test_analysis(void)
 
     /* A move: the hint goes, the bar follows (Stockfish, as lichess has nothing). */
     fake_http_reply_for("/api/cloud-eval", 404, NO_CLOUD);
-    fake_http_reply_for("chess-api.com", 200, CHESSAPI_C5);
+    fake_http_reply_for("stockfish.online", 200, STOCKFISH_C5);
     play("d2d4");
     CHECK(status_is("Black to move"));
     board_view_hint(ui->board, &from, &to);

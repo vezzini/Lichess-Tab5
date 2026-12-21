@@ -55,7 +55,7 @@ target_include_directories(game_store PUBLIC ${SHARED})
 target_compile_options(game_store PRIVATE -Wall -Wextra)
 target_link_libraries(game_store PUBLIC chess_core hal_storage_sim)
 
-# Engines (chess-api.com over the HTTP HAL, a random mover) and the background
+# Engines (stockfish.online over the HTTP HAL, a random mover) and the background
 # job that runs them. The sim's HTTP HAL is libcurl.
 add_library(hal_http_sim STATIC hal_http_curl.c ${SHARED}/net/line_buffer.c)
 target_include_directories(hal_http_sim PUBLIC ${SHARED})

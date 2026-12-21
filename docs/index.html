@@ -96,7 +96,7 @@ nav .btn{min-height:40px;padding:0 14px}
     <p>Lichess is a Scala server with a browser front end, so it can't run on a microcontroller. Lichess-Tab5 is a native client instead. The ESP32-P4 draws the board with LVGL, checks every move itself and talks to the official Lichess API. Lichess's servers keep the clocks, run Stockfish and save every game to your account.</p>
     <div class="idea">
       <div><h3>Instant and local</h3><p>Legal moves, check, mate and draws are worked out on the device with chess-library. An illegal drop snaps back at once, with no network round trip.</p></div>
-      <div><h3>No engine on the device</h3><p>Stockfish never runs on the Tab5. Online it's lichess's own AI and cloud eval; offline from lichess the free chess-api.com and stockfish.online services play the computer side.</p></div>
+      <div><h3>No engine on the device</h3><p>Stockfish never runs on the Tab5. Online it's lichess's own AI and cloud eval; offline from lichess the free stockfish.online service plays the computer side.</p></div>
       <div><h3>Your account, your games</h3><p>Games played on the Tab5 show up on lichess.org like any other. You sign in once with a personal API token, never your password. Every game is also saved on the device as a PGN file.</p></div>
     </div>
     <div class="flow" aria-label="How the parts connect">
@@ -504,7 +504,7 @@ const F=[
 ['Lichess TV','The featured game live, with both clocks; the next one follows when it ends.','M5'],
 ['Hints and eval bar','Best-move hints from lichess cloud eval, with Stockfish as a fallback, and an optional eval bar beside the board.','M5'],
 ['Saved games and review','Every game is saved as PGN on the device. Step through any of them move by move and ask for the best move.','M5'],
-['Play Stockfish without an account','Levels 1 to 8 through the free chess-api.com service, with stockfish.online as fallback.','M2'],
+['Play Stockfish without an account','Levels 1 to 8 through the free stockfish.online service.','M2'],
 ['Two players, one board','Hot-seat games with full rules, undo, threefold repetition and mate detection, no network needed.','M1'],
 ['Made for touch','Drag and drop or tap-tap, legal-move dots, capture rings, last-move and check highlights, promotion picker, board flip.','M1'],
 ['Set up on the device','Wi-Fi scan and join, and lichess sign-in from your phone with a QR code. No cables or config files.','M3–M5'],
@@ -512,7 +512,7 @@ const F=[
 ];
 $('#featGrid').innerHTML=F.map(f=>`<div><b>${f[0]}</b><span>${f[1]}</span><br><em class="${f[3]?'plan':''}">${f[3]?'Planned · ':'Done · '}${f[2]}</em></div>`).join('');
 
-const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through chess-api.com with stockfish.online as fallback',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, OTA updates, crash logging',0]];
+const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through stockfish.online',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, OTA updates, crash logging',0]];
 $('#roadmapList').innerHTML=R.map(r=>`<div class="rm"><b>${r[0]}</b><strong>${r[1]}</strong><span>${r[2]}</span><i class="${r[3]?'':'next'}">${r[3]?'Done':'Next'}</i></div>`).join('');
 
 const L=[
@@ -527,7 +527,7 @@ const L=[
 ['<a href="https://www.libsdl.org/">SDL2</a>','Simulator window, mouse input','zlib'],
 ['<a href="https://curl.se/">libcurl</a>','HTTPS in the simulator','curl license (MIT-style)'],
 ['<a href="https://lichess.org/api">Lichess API</a>','Accounts, AI and online games, events, puzzles, TV, cloud eval','Online service, used under lichess\'s API terms; lichess (lila) is AGPL-3.0-or-later, no code copied'],
-['<a href="https://chess-api.com">chess-api.com</a> and <a href="https://stockfish.online">stockfish.online</a>','Stockfish moves for games against the computer and hint fallback','Free third-party services; their own terms'],
+['<a href="https://stockfish.online">stockfish.online</a>','Stockfish moves for games against the computer and hint fallback','Free third-party service; its own terms'],
 ['<a href="https://stockfishchess.org/">Stockfish</a>','The engine behind all of the above, running on their servers','GPL-3.0; not included in the firmware'],
 ['<a href="https://github.com/espressif/esptool">esptool</a>, OpenOCD','Flashing and debugging (tools, not shipped)','GPL-2.0-or-later'],
 ];
@@ -539,7 +539,7 @@ const SH=[
 ['play','online-game','Rated game against a person','A 10+0 game from an open seek, with names, titles and ratings above the move list.'],
 ['play','draw-offer','Draw offers','Offers from the opponent show in the panel, with Accept and Decline.'],
 ['play','challenge','Incoming challenge','A friend challenges you while you play offline. Your current game is saved first.'],
-['play','vs-computer','Against Stockfish, offline from lichess','The computer thinks through chess-api.com. Level 8 is full strength.'],
+['play','vs-computer','Against Stockfish, offline from lichess','The computer thinks through stockfish.online. Level 8 is full strength.'],
 ['learn','puzzle','Puzzles','A lichess puzzle with its rating; the hint names the piece to move.'],
 ['learn','puzzle-solved','Puzzle solved','The solution line stays in the move list. Next loads another puzzle.'],
 ['learn','hint','Best-move hint','The suggested move is highlighted on the board, from lichess cloud eval at depth 22.'],

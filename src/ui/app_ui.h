@@ -10,7 +10,7 @@ void app_ui_create(const char *platform_name);
 
 struct engine_provider;
 /** Engine for games against the computer (default: engine_stockfish, i.e.
- *  chess-api.com with stockfish.online as fallback). */
+ *  stockfish.online). */
 void app_ui_set_engine(const struct engine_provider *engine);
 
 /** Replace the status text in the side panel. Hold the LVGL lock when calling

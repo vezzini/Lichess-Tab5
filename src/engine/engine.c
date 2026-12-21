@@ -8,12 +8,11 @@
 
 /* ---- levels ------------------------------------------------------------- */
 
-/* chess-api.com puts depth 12 at about 2350 FIDE Elo and depth 18 at about
- * 2750; even depth 1 is too strong for a beginner, so the low levels also
- * play some random moves. */
+/* stockfish.online searches depth 6..15 only, and even depth 6 is too strong
+ * for a beginner, so the low levels also play some random moves. */
 static const engine_level_t LEVELS[ENGINE_LEVEL_MAX] = {
-    { 1, 50 }, { 2, 35 }, { 4, 25 }, { 6, 15 },
-    { 8, 8 },  { 10, 3 }, { 12, 0 }, { 18, 0 },
+    { 6, 50 }, { 6, 35 }, { 6, 25 }, { 6, 15 },
+    { 8, 8 },  { 10, 3 }, { 12, 0 }, { 15, 0 },
 };
 
 engine_level_t engine_level(int level)
@@ -73,10 +72,7 @@ static bool random_best_move(const engine_provider_t *self, const char *fen, int
 static unsigned s_random_seed = 12345;
 const engine_provider_t engine_random = { "random mover", random_best_move, &s_random_seed };
 
-/* ---- chess-api.com ------------------------------------------------------ */
-
-#define CHESSAPI_URL "https://chess-api.com/v1"
-#define CHESSAPI_TIMEOUT_MS 8000          /* it searches 100 ms at most; fall back sooner */
+/* ---- JSON ------------------------------------------------------------- */
 
 /* Value of "key" in a flat JSON object: pointer to its first character. */
 static const char *json_value(const char *json, const char *key)
@@ -118,64 +114,6 @@ static bool json_number(const char *json, const char *key, double *out)
     *out = d;
     return true;
 }
-
-bool engine_chessapi_parse(int status, const char *body, engine_move_t *out,
-                           char *err, size_t err_len)
-{
-    memset(out, 0, sizeof(*out));
-    if (status < 0) {
-        snprintf(err, err_len, "chess-api.com did not answer");
-        return false;
-    }
-    char type[16] = "", text[96] = "";
-    json_string(body, "type", type, sizeof(type));
-    json_string(body, "text", text, sizeof(text));
-    if (status != 200) {
-        snprintf(err, err_len, "chess-api.com: HTTP %d", status);
-        return false;
-    }
-    if (strcmp(type, "error") == 0 || strcmp(type, "info") == 0) {
-        snprintf(err, err_len, "chess-api.com: %s", text[0] ? text : type);
-        return false;
-    }
-    char move[8] = "";
-    if (!json_string(body, "move", move, sizeof(move)) || strlen(move) < 4 || strlen(move) > 5) {
-        snprintf(err, err_len, "chess-api.com: no move in the reply");
-        return false;
-    }
-    memcpy(out->uci, move, strlen(move) + 1);
-    double d;
-    if (json_number(body, "depth", &d)) out->depth = (int)d;
-    if (json_number(body, "mate", &d)) { out->has_mate = true; out->mate = (int)d; }
-    if (json_number(body, "eval", &d)) {
-        out->has_eval = true;
-        out->eval_cp = (int)(d * 100.0 + (d < 0 ? -0.5 : 0.5));
-    }
-    return true;
-}
-
-static bool chessapi_best_move(const engine_provider_t *self, const char *fen, int depth,
-                               engine_move_t *out, char *err, size_t err_len)
-{
-    (void)self;
-    if (depth < 1) depth = 1;
-    if (depth > 18) depth = 18;               /* the service's maximum */
-    char body[160];
-    snprintf(body, sizeof(body), "{\"fen\":\"%s\",\"depth\":%d,\"maxThinkingTime\":100}", fen, depth);
-    size_t cap = 4096;
-    char *reply = malloc(cap);
-    if (!reply) {
-        snprintf(err, err_len, "out of memory");
-        return false;
-    }
-    int status = hal_http_request("POST", CHESSAPI_URL, NULL, "application/json", body, reply, cap,
-                                  CHESSAPI_TIMEOUT_MS);
-    bool ok = engine_chessapi_parse(status, reply, out, err, err_len);
-    free(reply);
-    return ok;
-}
-
-const engine_provider_t engine_chessapi = { "chess-api.com", chessapi_best_move, NULL };
 
 /* ---- stockfish.online --------------------------------------------------- */
 
@@ -246,7 +184,7 @@ static bool sfo_best_move(const engine_provider_t *self, const char *fen, int de
     return ok;
 }
 
-const engine_provider_t engine_stockfish_online = { "stockfish.online", sfo_best_move, NULL };
+const engine_provider_t engine_stockfish = { "Stockfish", sfo_best_move, NULL };
 
 /* ---- fallback ----------------------------------------------------------- */
 
@@ -272,6 +210,3 @@ bool engine_fallback_best_move(const engine_provider_t *self, const char *fen, i
     else snprintf(err, err_len, "%s", second_err);
     return false;
 }
-
-static engine_fallback_t s_stockfish = { &engine_chessapi, &engine_stockfish_online, 300, 0 };
-const engine_provider_t engine_stockfish = { "Stockfish", engine_fallback_best_move, &s_stockfish };

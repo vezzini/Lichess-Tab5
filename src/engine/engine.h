@@ -1,5 +1,5 @@
 // Engines that answer "best move in this position". The game screen talks to
-// an engine_provider_t, so the service behind it (chess-api.com today, a
+// an engine_provider_t, so the service behind it (stockfish.online today, a
 // self-hosted Stockfish or lichess later) can change without touching the UI.
 // No ESP-IDF headers here (shared code, see docs/implementation-plan.md 3a).
 #pragma once
@@ -20,7 +20,7 @@ typedef struct {
 } engine_move_t;
 
 typedef struct engine_provider {
-    const char *name;   /* for the screen and the PGN, e.g. "chess-api.com" */
+    const char *name;   /* for the screen and the PGN, e.g. "Stockfish" */
     /* Blocking (may take seconds: run it off the UI task, see engine_job.h).
      * Returns true with *out filled; false with a short reason in err. */
     bool (*best_move)(const struct engine_provider *self, const char *fen, int depth,
@@ -28,15 +28,8 @@ typedef struct engine_provider {
     void *ctx;
 } engine_provider_t;
 
-/** Stockfish at https://chess-api.com/v1 (free public service, depth 1..18). */
-extern const engine_provider_t engine_chessapi;
-
-/** Stockfish at https://stockfish.online (free public service, depth 6..15:
- *  other depths are clamped). */
-extern const engine_provider_t engine_stockfish_online;
-
-/** The default: chess-api.com, and stockfish.online when that fails. After a
- *  failure chess-api.com is skipped for 5 minutes. */
+/** The default: Stockfish at https://stockfish.online (free public service,
+ *  depth 6..15: other depths are clamped). */
 extern const engine_provider_t engine_stockfish;
 
 /** A provider that asks `primary`, then `secondary` if that fails; after a
@@ -72,14 +65,10 @@ engine_level_t engine_level(int level);
  *  advanced. False if there is no legal move or the FEN is invalid. */
 bool engine_random_move(const char *fen, unsigned *seed, char uci[6]);
 
-/** Parse a stockfish.online reply, like engine_chessapi_parse. */
+/** Parse a stockfish.online reply. HTTP status `status` (negative: no
+ *  connection). True with *out filled, else false with a reason in err. */
 bool engine_stockfish_online_parse(int status, const char *body, engine_move_t *out,
                                    char *err, size_t err_len);
-
-/** Parse a chess-api.com reply. HTTP status `status` (negative: no
- *  connection). True with *out filled, else false with a reason in err. */
-bool engine_chessapi_parse(int status, const char *body, engine_move_t *out,
-                           char *err, size_t err_len);
 
 #ifdef __cplusplus
 }
