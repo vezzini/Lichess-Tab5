@@ -181,6 +181,32 @@ static void test_flip_and_disable(void)
     CHECK(board_view_selected(g_bv) == sq("e7"));
 }
 
+static void test_themes(void)
+{
+    set_position(NULL);
+    CHECK(board_view_theme(g_bv) == 0);
+    CHECK(board_view_theme_count() >= 4);
+    CHECK(strcmp(board_view_theme_name(0), "Brown") == 0);
+    CHECK(board_view_theme_name(board_view_theme_count()) == NULL && board_view_theme_name(-1) == NULL);
+    CHECK(board_view_square_color(g_bv, sq("a1")) == 0xB58863);      /* dark */
+    CHECK(board_view_square_color(g_bv, sq("h1")) == 0xF0D9B5);      /* light */
+    for (int i = 1; i < board_view_theme_count(); i++) {
+        board_view_set_theme(g_bv, i);
+        CHECK(board_view_theme(g_bv) == i);
+        CHECK(board_view_theme_name(i) != NULL);
+        uint32_t dark = board_view_square_color(g_bv, sq("a1")), light = board_view_square_color(g_bv, sq("h1"));
+        CHECK(dark != 0xB58863 && light != 0xF0D9B5 && dark != light);
+        char name[32];
+        snprintf(name, sizeof(name), "06_theme_%s", board_view_theme_name(i));
+        shot(name);
+    }
+    board_view_set_theme(g_bv, 1);
+    board_view_set_theme(g_bv, 99);                     /* out of range: kept */
+    CHECK(board_view_theme(g_bv) == 1);
+    board_view_set_theme(g_bv, 0);
+    CHECK(board_view_square_color(g_bv, sq("a1")) == 0xB58863);
+}
+
 int main(void)
 {
     harness_init();
@@ -199,6 +225,7 @@ int main(void)
     test_castling();
     test_promotion();
     test_flip_and_disable();
+    test_themes();
 
     board_view_delete(g_bv);
     cc_free(g_game);

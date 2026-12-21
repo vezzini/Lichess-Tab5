@@ -138,7 +138,7 @@ static bool s_evalbar_on;                   /* the setting ("evalbar") */
 static const int SOUND_VOLUMES[] = { 0, 45, 80 };
 static const char *const SOUND_NAMES[] = { "off", "soft", "loud" };
 static const int BRIGHT_LEVELS[] = { 100, 75, 50, 25 };
-static int s_sound_level = 2, s_bright_level;
+static int s_sound_level = 2, s_bright_level, s_board_theme;
 /* What the last sound check saw: a new move in the same game plays one. */
 static struct {
     int mode;                                   /* -1: nothing seen yet */
@@ -1598,6 +1598,15 @@ static void set_bright_level(int level)
     hal_storage_set_str("bright", v);
 }
 
+static void set_board_theme(int theme)
+{
+    s_board_theme = theme;
+    board_view_set_theme(s_ui.board, theme);
+    char v[12];
+    snprintf(v, sizeof(v), "%d", theme);
+    hal_storage_set_str("board", v);
+}
+
 static void on_move(board_view_t *bv, const char *san, void *user)
 {
     (void)bv; (void)san; (void)user;
@@ -2359,7 +2368,7 @@ static void close_menu(void)
     lv_msgbox_close_async(s_ui.menu);
     s_ui.menu = s_ui.menu_new = s_ui.menu_games = s_ui.menu_daily = s_ui.menu_puzzle = s_ui.menu_tv = NULL;
     s_ui.menu_wifi = s_ui.menu_account = s_ui.menu_eval = s_ui.menu_close = NULL;
-    s_ui.menu_sound = s_ui.menu_bright = NULL;
+    s_ui.menu_sound = s_ui.menu_bright = s_ui.menu_board = NULL;
 }
 
 static const char *sound_text(void)
@@ -2376,17 +2385,29 @@ static const char *bright_text(void)
     return t;
 }
 
+static const char *board_text(void)
+{
+    static char t[24];
+    snprintf(t, sizeof(t), "Board: %s", board_view_theme_name(s_board_theme));
+    return t;
+}
+
 typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT, MENU_EVAL, MENU_GAMES,
-               MENU_SOUND, MENU_BRIGHT } menu_item_t;
+               MENU_SOUND, MENU_BRIGHT, MENU_BOARD } menu_item_t;
 
 static void menu_clicked(lv_event_t *e)
 {
     menu_item_t item = (menu_item_t)(uintptr_t)lv_event_get_user_data(e);
-    /* Sound and brightness step through their levels with the menu open. */
+    /* Sound, brightness and the board step through their choices with the menu open. */
     if (item == MENU_SOUND) {
         set_sound_level((s_sound_level + 1) % 3);
         set_button_text(s_ui.menu_sound, sound_text());
         hal_audio_play(HAL_SND_MOVE);                   /* how it sounds now */
+        return;
+    }
+    if (item == MENU_BOARD) {
+        set_board_theme((s_board_theme + 1) % board_view_theme_count());
+        set_button_text(s_ui.menu_board, board_text());
         return;
     }
     if (item == MENU_BRIGHT) {
@@ -2435,7 +2456,7 @@ static lv_obj_t *menu_column(lv_obj_t *parent)
     lv_obj_remove_style_all(col);
     lv_obj_set_size(col, MENU_BUTTON_W, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(col, 10, 0);
+    lv_obj_set_style_pad_row(col, 8, 0);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
     return col;
 }
@@ -2475,7 +2496,18 @@ static void menu_button_clicked(lv_event_t *e)
     s_ui.menu_sound = dialog_button(right, sound_text(), MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_SOUND);
     s_ui.menu_bright = dialog_button(right, bright_text(), MENU_BUTTON_W, menu_clicked,
                                      (void *)(uintptr_t)MENU_BRIGHT);
-    if (lichess_live()) menu_section(content, "A puzzle or lichess TV resigns your lichess game.");
+    s_ui.menu_board = dialog_button(right, board_text(), MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_BOARD);
+    if (lichess_live()) {
+        lv_obj_t *note = menu_section(left, "A puzzle or lichess TV resigns your lichess game.");
+        lv_obj_set_width(note, MENU_BUTTON_W);
+        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    }
+    /* Shorter buttons than in other boxes: six settings fit without scrolling. */
+    for (lv_obj_t *col = left; col; col = col == left ? right : NULL)
+        for (uint32_t i = 0; i < lv_obj_get_child_count(col); i++) {
+            lv_obj_t *b = lv_obj_get_child(col, (int32_t)i);
+            if (lv_obj_check_type(b, &lv_button_class)) lv_obj_set_height(b, 56);
+        }
     s_ui.menu_close = lv_msgbox_add_footer_button(mb, "Close");
     style_dialog_button(s_ui.menu_close, 200, menu_clicked, (void *)(uintptr_t)MENU_CLOSE);
     finish_footer(mb, NULL);
@@ -3098,6 +3130,11 @@ void app_ui_create(const char *platform_name)
     hal_audio_set_volume(SOUND_VOLUMES[s_sound_level]);
     if (hal_storage_get_str("bright", on, sizeof(on)) && on[0] >= '0' && on[0] <= '3') s_bright_level = on[0] - '0';
     hal_display_set_brightness(BRIGHT_LEVELS[s_bright_level]);
+    if (hal_storage_get_str("board", on, sizeof(on))) {
+        int t = atoi(on);
+        if (t >= 0 && t < board_view_theme_count()) s_board_theme = t;
+    }
+    board_view_set_theme(s_ui.board, s_board_theme);
     sound_check();                                      /* the board as it starts: silent */
 
     lv_timer_create(poll_timer, 100, NULL);

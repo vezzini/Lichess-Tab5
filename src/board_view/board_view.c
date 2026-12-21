@@ -14,11 +14,8 @@
 #define DRAG_THRESHOLD_PX 8          /* finger movement before a press becomes a drag */
 
 /* lichess "brown" theme */
-#define COLOR_LIGHT     0xF0D9B5
-#define COLOR_DARK      0xB58863
 #define COLOR_LASTMOVE  0x9BC700     /* mixed in at ~41 % */
 #define COLOR_SELECTED  0x14551E     /* mixed in at 50 % */
-#define COLOR_HINT      0x2F7FD8     /* mixed in at ~55 % */
 #define COLOR_CHECK     0xE0281E     /* mixed in at ~55 % */
 #define COLOR_MOVE_HINT 0x14551E     /* dots and capture rings, 50 % opacity */
 
@@ -37,6 +34,7 @@ struct board_view {
     cell_t cells[64];            /* by display position: row * 8 + col, row 0 at the top */
     bool flipped;
     bool input_enabled;
+    int theme;                   /* index into THEMES */
 
     int selected;                /* square or -1 */
     int before_from, before_to;  /* the move before the game's start position, or -1 */
@@ -58,6 +56,29 @@ struct board_view {
     board_view_move_cb_t move_cb;
     void *move_cb_user;
 };
+
+/* Board colours: light and dark squares, and the hint (blue, or orange
+ * where the squares are blue themselves). */
+typedef struct {
+    const char *name;
+    uint32_t light, dark, hint;
+} theme_t;
+
+static const theme_t THEMES[] = {
+    { "Brown",  0xF0D9B5, 0xB58863, 0x2F7FD8 },
+    { "Blue",   0xDEE3E6, 0x8CA2AD, 0xE8862A },
+    { "Green",  0xEEEED2, 0x769656, 0x2F7FD8 },
+    { "Grey",   0xDCDCDC, 0x9A9A9A, 0x2F7FD8 },
+    { "Purple", 0xE6DDF0, 0x9C82B8, 0x2F7FD8 },
+};
+#define THEME_COUNT ((int)(sizeof(THEMES) / sizeof(THEMES[0])))
+
+int board_view_theme_count(void) { return THEME_COUNT; }
+
+const char *board_view_theme_name(int theme)
+{
+    return theme >= 0 && theme < THEME_COUNT ? THEMES[theme].name : NULL;
+}
 
 /* ---- geometry ----------------------------------------------------------- */
 
@@ -113,7 +134,8 @@ static void draw_coordinates(board_view_t *bv)
             cell_t *c = &bv->cells[row * 8 + col];
             int sq = square_at(bv, row, col);
             bool light = ((CC_FILE(sq) + CC_RANK(sq)) % 2) == 1;
-            lv_color_t ink = lv_color_hex(light ? COLOR_DARK : COLOR_LIGHT);
+            const theme_t *t = &THEMES[bv->theme];
+            lv_color_t ink = lv_color_hex(light ? t->dark : t->light);
             if (col == 0) {
                 lv_label_set_text_fmt(c->rank_lbl, "%c", '1' + CC_RANK(sq));
                 lv_obj_set_style_text_color(c->rank_lbl, ink, 0);
@@ -137,10 +159,11 @@ static void redraw(board_view_t *bv)
             cell_t *c = &bv->cells[row * 8 + col];
             int sq = square_at(bv, row, col);
             bool light = ((CC_FILE(sq) + CC_RANK(sq)) % 2) == 1;
-            lv_color_t base = lv_color_hex(light ? COLOR_LIGHT : COLOR_DARK);
+            const theme_t *t = &THEMES[bv->theme];
+            lv_color_t base = lv_color_hex(light ? t->light : t->dark);
             lv_color_t bg = base;
             if (sq == last_from || sq == last_to) bg = lv_color_mix(lv_color_hex(COLOR_LASTMOVE), base, 105);
-            if (sq == bv->hint_from || sq == bv->hint_to) bg = lv_color_mix(lv_color_hex(COLOR_HINT), base, 140);
+            if (sq == bv->hint_from || sq == bv->hint_to) bg = lv_color_mix(lv_color_hex(t->hint), base, 140);
             if (sq == bv->selected)               bg = lv_color_mix(lv_color_hex(COLOR_SELECTED), base, 128);
             if (sq == check_sq)                   bg = lv_color_mix(lv_color_hex(COLOR_CHECK), base, 140);
             lv_obj_set_style_bg_color(c->bg, bg, 0);
@@ -490,6 +513,24 @@ void board_view_set_flipped(board_view_t *bv, bool flipped)
 }
 
 bool board_view_flipped(const board_view_t *bv) { return bv->flipped; }
+
+void board_view_set_theme(board_view_t *bv, int theme)
+{
+    if (theme < 0 || theme >= THEME_COUNT || bv->theme == theme) return;
+    bv->theme = theme;
+    draw_coordinates(bv);
+    redraw(bv);
+}
+
+int board_view_theme(const board_view_t *bv) { return bv->theme; }
+
+uint32_t board_view_square_color(const board_view_t *bv, int sq)
+{
+    int row, col;
+    square_to_rc(bv, sq, &row, &col);
+    lv_color_t c = lv_obj_get_style_bg_color(bv->cells[row * 8 + col].bg, 0);
+    return lv_color_to_u32(c) & 0xFFFFFF;
+}
 
 void board_view_set_input_enabled(board_view_t *bv, bool enabled)
 {

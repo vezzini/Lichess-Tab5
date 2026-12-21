@@ -370,6 +370,8 @@ static void sign_in(void)
     CHECK(lichess_sign_in(&acc, err, sizeof(err)));
 }
 
+static void open_menu(void);
+
 static void test_vs_lichess(void)
 {
     sign_in();
@@ -411,6 +413,11 @@ static void test_vs_lichess(void)
     CHECK(strcmp(button_text(ui->resign), "Abort") == 0 && !disabled(ui->resign));
     CHECK(disabled(ui->draw));                          /* not before both sides moved */
     CHECK(!board_view_flipped(ui->board));
+    open_menu();                                        /* the note on leaving the game fits */
+    shot("36_menu_lichess");
+    tap_obj(ui->menu_close);
+    run(100);
+    CHECK(ui->menu == NULL);
 
     play("e2e4");
     CHECK(status_is("Sending your move..."));
@@ -1312,7 +1319,7 @@ static void test_sounds(void)
     open_menu();
     CHECK(strcmp(button_text(ui->menu_sound), "Sound: loud") == 0);
     CHECK(strcmp(button_text(ui->menu_bright), "Brightness: 100%") == 0);
-    shot("30_menu_sound");
+    shot("33_menu_sound");
     tap_obj(ui->menu_sound);
     CHECK(ui->menu != NULL);                            /* stays open */
     CHECK(strcmp(button_text(ui->menu_sound), "Sound: off") == 0);
@@ -1328,6 +1335,33 @@ static void test_sounds(void)
     CHECK(hal_storage_get_str("bright", v, sizeof(v)) && strcmp(v, "3") == 0);
     tap_obj(ui->menu_bright);
     CHECK(strcmp(button_text(ui->menu_bright), "Brightness: 100%") == 0 && hal_display_sim_brightness() == 100);
+    tap_obj(ui->menu_close);
+    run(100);
+    CHECK(ui->menu == NULL);
+}
+
+/* Board colours: the menu steps through them, the board follows, kept. */
+static void test_board_theme(void)
+{
+    open_menu();
+    CHECK(strcmp(button_text(ui->menu_board), "Board: Brown") == 0);
+    tap_obj(ui->menu_board);
+    CHECK(ui->menu != NULL);                            /* stays open */
+    CHECK(strcmp(button_text(ui->menu_board), "Board: Blue") == 0);
+    CHECK(board_view_theme(ui->board) == 1);
+    char v[4] = "";
+    CHECK(hal_storage_get_str("board", v, sizeof(v)) && strcmp(v, "1") == 0);
+    shot("34_menu_board");
+    for (int i = 1; i < board_view_theme_count(); i++) tap_obj(ui->menu_board);
+    CHECK(strcmp(button_text(ui->menu_board), "Board: Brown") == 0 && board_view_theme(ui->board) == 0);
+    tap_obj(ui->menu_board);
+    tap_obj(ui->menu_close);
+    run(100);
+    shot("35_board_blue");
+    tap_obj(ui->menu_button);                           /* back to brown for the tests after */
+    run(100);
+    for (int i = 1; i < board_view_theme_count(); i++) tap_obj(ui->menu_board);
+    CHECK(board_view_theme(ui->board) == 0);
     tap_obj(ui->menu_close);
     run(100);
     CHECK(ui->menu == NULL);
@@ -1368,6 +1402,7 @@ int main(void)
     test_analysis();
     test_review();
     test_sounds();
+    test_board_theme();
     test_wifi();
     test_account_box();
 

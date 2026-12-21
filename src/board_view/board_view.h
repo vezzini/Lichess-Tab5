@@ -40,6 +40,14 @@ void board_view_hint(const board_view_t *bv, int *from, int *to);
 void board_view_set_flipped(board_view_t *bv, bool flipped);   /* true: black at the bottom */
 bool board_view_flipped(const board_view_t *bv);
 
+/* Colour themes for the squares: 0 (Brown, the default) .. count-1. */
+int board_view_theme_count(void);
+const char *board_view_theme_name(int theme);   /* "Brown", "Blue", ...; NULL if out of range */
+void board_view_set_theme(board_view_t *bv, int theme);   /* out of range: ignored */
+int board_view_theme(const board_view_t *bv);
+/** A square's colour as drawn now (0xRRGGBB), highlights included. */
+uint32_t board_view_square_color(const board_view_t *bv, int sq);
+
 /* false: the board ignores input (e.g. game over, or the opponent's turn online). */
 void board_view_set_input_enabled(board_view_t *bv, bool enabled);
 

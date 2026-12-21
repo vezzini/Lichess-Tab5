@@ -212,3 +212,13 @@ No secure boot, flash or NVS encryption (decided 2026-12-21).
 Tests: `tests/sound_test.c`, and the sounds and both settings in
 `tests/app_ui_test.c`.
 
+- Board themes (step 2): Brown (the default), Blue, Green, Grey and Purple
+  (`board_view_set_theme`). On the Blue board the hint is orange instead of
+  blue. The menu's "Board" steps through them with the menu open and keeps
+  the choice ("board"). The menu's buttons are a little shorter, so six
+  settings fit, and the note that a puzzle or TV resigns a lichess game sits
+  under the Play column.
+
+Tests: the themes in `tests/board_view_test.c`, the setting and the menu
+during a lichess game in `tests/app_ui_test.c`.
+
