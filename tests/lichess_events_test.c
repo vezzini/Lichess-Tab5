@@ -246,6 +246,7 @@ static void test_seek(void)
     CHECK(fake_http_count() == 2 && lichess_seek_state(NULL, 0) == LICHESS_SEEK_SEARCHING);
     lichess_seek_stop();
     fake_http_live_close(200);
+    CHECK(fake_http_live_wait_ended(2000));
 }
 
 static bool wait_challenge(lichess_challenge_state_t want, lichess_challenge_status_t *st)

@@ -28,6 +28,7 @@ typedef struct {
 } live_t;
 static live_t s_live[LIVE_MAX];
 static int s_last_live = -1;           /* for the calls without a URL part */
+static int s_reading;                  /* live streams a client is reading now */
 
 void fake_http_reset(void)
 {
@@ -176,6 +177,9 @@ static int live_stream(live_t *l, hal_http_line_cb cb, void *user)
 {
     char *line = malloc(4096);
     int status = 200;
+    pthread_mutex_lock(&s_lock);
+    s_reading++;
+    pthread_mutex_unlock(&s_lock);
     for (;;) {
         bool have = false, closed;
         pthread_mutex_lock(&s_lock);
@@ -198,7 +202,23 @@ static int live_stream(live_t *l, hal_http_line_cb cb, void *user)
         nanosleep(&ts, NULL);
     }
     free(line);
+    pthread_mutex_lock(&s_lock);
+    s_reading--;
+    pthread_mutex_unlock(&s_lock);
     return status;
+}
+
+bool fake_http_live_wait_ended(int timeout_ms)
+{
+    for (int waited = 0;; waited += 5) {
+        pthread_mutex_lock(&s_lock);
+        int n = s_reading;
+        pthread_mutex_unlock(&s_lock);
+        if (n == 0) return true;
+        if (waited >= timeout_ms) return false;
+        struct timespec ts = { 0, 5 * 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
 }
 
 typedef struct { hal_http_line_cb cb; void *user; } fwd_t;

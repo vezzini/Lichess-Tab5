@@ -112,7 +112,7 @@ int main(void)
     test_parse();
     test_compare();
     test_check_and_install();
-    CHECK(strcmp(hal_app_version(), "0.6.0") == 0);            /* firmware/version.txt */
+    CHECK(strcmp(hal_app_version(), APP_VERSION) == 0);         /* firmware/version.txt */
     if (g_failures) {
         printf("%d check(s) FAILED\n", g_failures);
         return 1;

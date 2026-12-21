@@ -58,7 +58,7 @@ EOF
 echo "Signing $tag: type the YubiKey's PIV PIN, then touch the key when it blinks."
 espsecure.py sign_data --version 2 --hsm --hsm-config "$tmp/hsm.ini" --pub-key "$pub" \
     --output "$tmp/signed.bin" "$tmp/lichess_tab5.bin"
-espsecure.py verify_signature --version 2 --keyfile "$pub" "$tmp/signed.bin"
+espsecure.py verify-signature --version 2 --keyfile "$pub" "$tmp/signed.bin"
 
 mv "$tmp/signed.bin" "$tmp/lichess_tab5.bin"
 gh release upload "$tag" -R "$repo" --clobber "$tmp/lichess_tab5.bin"

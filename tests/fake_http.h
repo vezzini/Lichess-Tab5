@@ -33,6 +33,12 @@ void fake_http_live_push_to(const char *url_part, const char *line);
 void fake_http_live_close_to(const char *url_part, int status);
 void fake_http_live_push(const char *line);
 void fake_http_live_close(int status);
+/** Waits until no client reads a live stream any more (a closed stream is
+ *  read to its end by the client's thread a moment later): false on timeout.
+ *  Call it before fake_http_reset() when a stream was just closed, or the
+ *  client's thread may go on reading the cleared channel that the next test
+ *  opens again. */
+bool fake_http_live_wait_ended(int timeout_ms);
 
 /** Forget queued replies and recorded requests. */
 void fake_http_reset(void);

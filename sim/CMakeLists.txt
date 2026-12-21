@@ -107,6 +107,7 @@ add_executable(update_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/update_test.c
                            ${SHARED}/net/line_buffer.c)
 target_include_directories(update_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
 target_compile_options(update_test PRIVATE -Wall -Wextra)
+target_compile_definitions(update_test PRIVATE APP_VERSION="${APP_VERSION}")
 target_link_libraries(update_test PRIVATE update hal_platform_sim)
 add_test(NAME update COMMAND update_test)
 
