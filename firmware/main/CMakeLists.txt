@@ -13,6 +13,8 @@ idf_component_register(
         "hal_audio_esp.c"
         "hal_power_esp.c"
         "crash_log_esp.c"
+        "hal_ota_esp.c"
+        "${SHARED}/update/update.c"
         "${SHARED}/power/battery.c"
         "${SHARED}/audio/sound_synth.c"
         "${SHARED}/ui/app_ui.c"

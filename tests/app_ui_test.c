@@ -16,6 +16,7 @@
 #include "setup/wifi_setup.h"
 #include "lv_test_harness.h"
 #include "hal_audio_sim.h"
+#include "update/update.h"
 #include <string.h>
 #include <time.h>
 
@@ -1452,6 +1453,72 @@ static void test_power(void)
     CHECK(hidden(ui->battery));
 }
 
+/* Updates: the menu asks GitHub; a newer release can be installed, and the
+ * Tab5 restarts into it. */
+#define REL(tag) "{\"tag_name\":\"" tag "\",\"draft\":false,\"prerelease\":false,\"body\":\"Faster hints.\"," \
+    "\"assets\":[{\"name\":\"lichess_tab5.bin\",\"size\":2380864,\"browser_download_url\":" \
+    "\"https://github.com/vezzini/Lichess-Tab5/releases/download/" tag "/lichess_tab5.bin\"}]}"
+
+static bool update_settled(void)
+{
+    update_status_t st;
+    update_status(&st);
+    return st.state != UPDATE_CHECKING && st.state != UPDATE_INSTALLING;
+}
+
+static void test_updates(void)
+{
+    setenv("SIM_VERSION", "0.6.0", 1);
+    fake_http_reset();
+    fake_http_reply_for("/releases/latest", 200, REL("v0.6.0"));
+    open_menu();
+    CHECK(ui->menu_update != NULL);
+    tap_obj(ui->menu_update);
+    CHECK(ui->menu == NULL && ui->update != NULL);
+    CHECK(wait_until(update_settled));
+    run(200);
+    CHECK(strstr(lv_label_get_text(ui->update_text), "version 0.6.0, the newest") != NULL);
+    CHECK(ui->update_yes == NULL && ui->update_no != NULL);
+    tap_obj(ui->update_no);
+    run(100);
+    CHECK(ui->update == NULL);
+
+    fake_http_reset();
+    fake_http_reply_for("/releases/latest", 200, REL("v0.7.0"));
+    open_menu();
+    tap_obj(ui->menu_update);
+    CHECK(wait_until(update_settled));
+    run(200);
+    CHECK(strstr(lv_label_get_text(ui->update_text), "Version 0.7.0 is out; this is 0.6.0.\n\nFaster hints.") != NULL);
+    CHECK(ui->update_yes != NULL && !disabled(ui->update_yes));
+    shot("41_update");
+    int restarts = hal_ota_sim_restarts();
+    tap_obj(ui->update_yes);
+    run(100);
+    CHECK(ui->update_yes == NULL && ui->update_no == NULL);     /* no buttons while it installs */
+    CHECK(!hidden(ui->update_bar));
+    shot("42_update_installing");
+    CHECK(wait_until(update_settled));
+    run(200);
+    CHECK(hal_ota_sim_restarts() == restarts + 1);
+    /* The sim does not restart: the box says it starts next time. */
+    CHECK(strstr(lv_label_get_text(ui->update_text), "it starts with the next restart") != NULL);
+    tap_obj(ui->update_no);
+    run(100);
+    CHECK(ui->update == NULL);
+
+    fake_http_reset();                                  /* GitHub away */
+    open_menu();
+    tap_obj(ui->menu_update);
+    CHECK(wait_until(update_settled));
+    run(200);
+    CHECK(strncmp(lv_label_get_text(ui->update_text), "No update: ", 11) == 0);
+    tap_obj(ui->update_no);
+    run(100);
+    CHECK(ui->update == NULL);
+    unsetenv("SIM_VERSION");
+}
+
 /* A start after a crash says so (SIM_CRASH, set before app_ui_create). */
 static void test_crash_box(void)
 {
@@ -1503,6 +1570,7 @@ int main(void)
     test_sounds();
     test_board_theme();
     test_power();
+    test_updates();
     test_wifi();
     test_account_box();
 

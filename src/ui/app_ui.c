@@ -4,6 +4,7 @@
 #include "games/game_store.h"
 #include "hal/audio.h"
 #include "hal/display_input.h"
+#include "hal/ota.h"
 #include "hal/platform.h"
 #include "hal/storage.h"
 #include "lichess/lichess_challenge.h"
@@ -17,6 +18,7 @@
 #include "lichess/lichess_session.h"
 #include "setup/token_setup.h"
 #include "setup/wifi_setup.h"
+#include "update/update.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <strings.h>
@@ -759,6 +761,7 @@ static void poll_events(void)
 static void poll_account(void);
 
 static void poll_power(void);
+static void poll_update(void);
 
 static void poll_timer(lv_timer_t *t)
 {
@@ -773,6 +776,7 @@ static void poll_timer(lv_timer_t *t)
     poll_account();
     sound_check();
     poll_power();
+    poll_update();
 }
 
 /* Leave the lichess game (for a new one): resign it, or abort it if it has
@@ -1756,7 +1760,7 @@ static void poll_power(void)
         update_battery();
     }
     uint32_t idle = lv_display_get_inactive_time(NULL);
-    bool stay_on = lichess_live() || s_ui.challenge || s_ui.resume || s_ui.power;
+    bool stay_on = lichess_live() || s_ui.challenge || s_ui.resume || s_ui.power || s_ui.update;
     int want = 0;
     if (!stay_on) {
         if (idle >= s_off_after_ms && s_mode != MODE_TV) want = 2;
@@ -1798,6 +1802,119 @@ static void power_clicked(lv_event_t *e)
         style_dialog_button(s_ui.power_no, 200, power_clicked, (void *)(uintptr_t)false);
         finish_footer(mb, s_ui.power_no);
     }
+}
+
+/* ---- updates (from the menu): GitHub releases, src/update ---------------- */
+
+static update_state_t s_update_shown = UPDATE_IDLE;
+
+static void close_update_box(void)
+{
+    if (!s_ui.update) return;
+    lv_msgbox_close_async(s_ui.update);
+    s_ui.update = s_ui.update_text = s_ui.update_bar = s_ui.update_yes = s_ui.update_no = NULL;
+    update_reset();
+}
+
+static void update_clicked(lv_event_t *e)
+{
+    bool yes = (bool)(uintptr_t)lv_event_get_user_data(e);
+    if (!yes) {
+        close_update_box();
+        return;
+    }
+    if (lichess_live()) return;                         /* the button is off then: belt and braces */
+    if (board_game_unsaved()) save_game_as(NULL);       /* before it restarts */
+    update_install();
+}
+
+/* The box's buttons for a state: Close alone, Later and Install, or none
+ * while it downloads. */
+static void update_buttons(bool install, bool close)
+{
+    lv_obj_t *footer = lv_msgbox_get_footer(s_ui.update);
+    if (footer) lv_obj_clean(footer);
+    s_ui.update_yes = s_ui.update_no = NULL;
+    if (close) {
+        s_ui.update_no = lv_msgbox_add_footer_button(s_ui.update, install ? "Later" : "Close");
+        style_dialog_button(s_ui.update_no, 180, update_clicked, (void *)(uintptr_t)false);
+    }
+    if (install) {
+        s_ui.update_yes = lv_msgbox_add_footer_button(s_ui.update, "Install");
+        style_dialog_button(s_ui.update_yes, 200, update_clicked, (void *)(uintptr_t)true);
+        if (lichess_live()) lv_obj_add_state(s_ui.update_yes, LV_STATE_DISABLED);
+    }
+    finish_footer(s_ui.update, s_ui.update_yes ? s_ui.update_yes : s_ui.update_no);
+}
+
+static void poll_update(void)
+{
+    if (!s_ui.update) return;
+    update_status_t st;
+    update_status(&st);
+    if (st.state == UPDATE_INSTALLING) lv_bar_set_value(s_ui.update_bar, st.percent, LV_ANIM_OFF);
+    if (st.state == s_update_shown) return;
+    s_update_shown = st.state;
+    lv_obj_update_flag(s_ui.update_bar, LV_OBJ_FLAG_HIDDEN, st.state != UPDATE_INSTALLING);
+    switch (st.state) {
+    case UPDATE_IDLE:
+    case UPDATE_CHECKING:
+        lv_label_set_text_fmt(s_ui.update_text, "This is version %s.\nAsking GitHub for a newer one...",
+                              hal_app_version());
+        update_buttons(false, true);
+        break;
+    case UPDATE_UP_TO_DATE:
+        lv_label_set_text_fmt(s_ui.update_text, "This is version %s, the newest.", hal_app_version());
+        update_buttons(false, true);
+        break;
+    case UPDATE_AVAILABLE:
+        lv_label_set_text_fmt(s_ui.update_text, "Version %s is out; this is %s.%s%s\n\n%s", st.release.version,
+                              hal_app_version(), st.release.notes[0] ? "\n\n" : "", st.release.notes,
+                              lichess_live() ? "Finish your lichess game first."
+                                             : "Installing takes a minute; then the Tab5 restarts.");
+        update_buttons(true, true);
+        break;
+    case UPDATE_INSTALLING:
+        lv_label_set_text_fmt(s_ui.update_text, "Installing version %s...\nKeep the Tab5 on.",
+                              st.release.version);
+        lv_bar_set_value(s_ui.update_bar, st.percent, LV_ANIM_OFF);
+        update_buttons(false, false);
+        break;
+    case UPDATE_INSTALLED:
+        lv_label_set_text_fmt(s_ui.update_text, "Version %s is installed. Restarting...", st.release.version);
+        update_buttons(false, false);
+        lv_refr_now(NULL);
+        hal_ota_restart();                              /* does not return on the Tab5 */
+        lv_label_set_text_fmt(s_ui.update_text, "Version %s is installed: it starts with the next restart.",
+                              st.release.version);
+        update_buttons(false, true);
+        break;
+    case UPDATE_FAILED:
+        lv_label_set_text_fmt(s_ui.update_text, "No update: %s.", st.err);
+        update_buttons(false, true);
+        break;
+    }
+}
+
+static void open_update_box(void)
+{
+    if (s_ui.update) return;
+    lv_obj_t *mb = new_box("Updates", 760);
+    s_ui.update = mb;
+    lv_obj_t *content = lv_msgbox_get_content(mb);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(content, 16, 0);
+    s_ui.update_text = lv_label_create(content);
+    lv_label_set_long_mode(s_ui.update_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_ui.update_text, lv_pct(100));
+    s_ui.update_bar = lv_bar_create(content);
+    lv_obj_set_size(s_ui.update_bar, lv_pct(100), 16);
+    lv_obj_set_style_bg_color(s_ui.update_bar, lv_color_hex(ACCENT), LV_PART_INDICATOR);
+    lv_bar_set_range(s_ui.update_bar, 0, 100);
+    s_update_shown = (update_state_t)-1;
+    update_reset();
+    update_check();
+    poll_update();
 }
 
 /* After a crash, say so once at start-up (in the power box's place: a
@@ -2307,7 +2424,7 @@ static void challenge_answered(lv_event_t *e)
 static void maybe_show_challenge(void)
 {
     if (!s_incoming_n || s_ui.challenge || s_ui.resume || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games || s_ui.power) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games || s_ui.power || s_ui.update) return;
     if (lichess_live() || s_accepted_id[0]) return;     /* after this game */
     const lichess_event_t *c = &s_incoming[0];
     lv_obj_t *mb = new_box("Challenge", 760);
@@ -2385,7 +2502,7 @@ static void resume_answered(lv_event_t *e)
 static void maybe_show_resume(void)
 {
     if (!s_resumable_n || s_ui.resume || s_ui.challenge || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games || s_ui.power) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games || s_ui.power || s_ui.update) return;
     if (lichess_busy()) return;
     while (s_resumable_n && (strcmp(s_resumable[0].id, s_lst.game_id) == 0 || strcmp(s_resumable[0].id, s_lg.id) == 0))
         remove_resumable(s_resumable[0].id);           /* the game on the board */
@@ -2627,7 +2744,7 @@ static const char *board_text(void)
 }
 
 typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT, MENU_EVAL, MENU_GAMES,
-               MENU_SOUND, MENU_BRIGHT, MENU_BOARD, MENU_POWER } menu_item_t;
+               MENU_SOUND, MENU_BRIGHT, MENU_BOARD, MENU_UPDATE, MENU_POWER } menu_item_t;
 
 static void menu_clicked(lv_event_t *e)
 {
@@ -2659,6 +2776,7 @@ static void menu_clicked(lv_event_t *e)
     case MENU_ACCOUNT: account_clicked(NULL); break;
     case MENU_EVAL:    set_evalbar(!s_evalbar_on); break;
     case MENU_GAMES:   open_games_box(); break;
+    case MENU_UPDATE:  open_update_box(); break;
     case MENU_POWER:   open_power_box(); break;
     default: break;
     }
@@ -2700,7 +2818,7 @@ static void menu_button_clicked(lv_event_t *e)
 {
     (void)e;
     if (s_ui.menu || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.challenge || s_ui.resume || s_ui.wifi ||
-        s_ui.games || s_ui.power)
+        s_ui.games || s_ui.power || s_ui.update)
         return;
     lv_obj_t *mb = new_box("Menu", 1200);
     s_ui.menu = mb;
@@ -2740,6 +2858,8 @@ static void menu_button_clicked(lv_event_t *e)
     s_ui.menu_wifi = dialog_button(device, "Wi-Fi", MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_WIFI);
     s_ui.menu_account = dialog_button(device, "lichess account", MENU_BUTTON_W, menu_clicked,
                                       (void *)(uintptr_t)MENU_ACCOUNT);
+    s_ui.menu_update = dialog_button(device, LV_SYMBOL_DOWNLOAD "  Updates", MENU_BUTTON_W, menu_clicked,
+                                     (void *)(uintptr_t)MENU_UPDATE);
     s_ui.menu_power = dialog_button(device, LV_SYMBOL_POWER "  Power off", MENU_BUTTON_W, menu_clicked,
                                     (void *)(uintptr_t)MENU_POWER);
     s_ui.menu_close = lv_msgbox_add_footer_button(mb, "Close");

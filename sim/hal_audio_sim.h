@@ -11,3 +11,4 @@ int hal_display_sim_brightness(void);
 
 /** How often the app asked the sim to switch off (it cannot). */
 int hal_power_sim_offs(void);
+int hal_ota_sim_restarts(void);       /* hal_ota_restart calls */

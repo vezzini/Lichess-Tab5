@@ -92,6 +92,10 @@ The BSP covers both panel/touch variants (ILI9881C + GT911 and ST7123). `sdkconf
 
 See [docs/implementation-plan.md](docs/implementation-plan.md) for the full plan and milestones.
 
+## Licence
+
+MIT ([LICENSE](LICENSE)), except the third-party parts below, which keep their own licences.
+
 ## Credits
 
 - Piece set *cburnett* by Colin M.L. Burnett, from Wikimedia Commons, used under its 3-clause BSD licence option ([licence](assets/pieces/cburnett/LICENSE)).

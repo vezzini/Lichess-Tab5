@@ -81,6 +81,9 @@ target_link_libraries(lichess PUBLIC cjson chess_core pthread)
 add_library(hal_platform_sim STATIC hal_platform_sim.c hal_web_sim.c)
 target_include_directories(hal_platform_sim PUBLIC ${SHARED})
 target_compile_options(hal_platform_sim PRIVATE -Wall -Wextra)
+# The version, as the firmware has it (ESP-IDF reads firmware/version.txt).
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../firmware/version.txt APP_VERSION LIMIT_COUNT 1)
+target_compile_definitions(hal_platform_sim PRIVATE APP_VERSION="${APP_VERSION}")
 target_link_libraries(hal_platform_sim PUBLIC pthread)
 
 # Setting the lichess token from a browser.
@@ -94,12 +97,25 @@ add_library(sound STATIC ${SHARED}/audio/sound_synth.c hal_audio_sim.c)
 target_include_directories(sound PUBLIC ${SHARED} ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(sound PRIVATE -Wall -Wextra)
 target_link_libraries(sound PUBLIC m)
+# Firmware updates from GitHub releases, over the HTTP and OTA HALs.
+add_library(update STATIC ${SHARED}/update/update.c)
+target_include_directories(update PUBLIC ${SHARED})
+target_compile_options(update PRIVATE -Wall -Wextra)
+target_link_libraries(update PUBLIC cjson pthread)
+add_executable(update_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/update_test.c
+                           ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fake_http.c
+                           ${SHARED}/net/line_buffer.c)
+target_include_directories(update_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests)
+target_compile_options(update_test PRIVATE -Wall -Wextra)
+target_link_libraries(update_test PRIVATE update hal_platform_sim)
+add_test(NAME update COMMAND update_test)
+
 # The screen (board + side panel), shared with the firmware.
 add_library(app_ui STATIC ${SHARED}/ui/app_ui.c)
 target_include_directories(app_ui PUBLIC ${SHARED} ${SHARED}/ui)
 target_compile_definitions(app_ui PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_compile_options(app_ui PRIVATE -Wall -Wextra)
-target_link_libraries(app_ui PUBLIC board_view game_store engine lichess setup sound chess_core lvgl)
+target_link_libraries(app_ui PUBLIC board_view game_store engine lichess setup sound update chess_core lvgl)
 
 add_executable(lichess_tab5_sim
     main.c

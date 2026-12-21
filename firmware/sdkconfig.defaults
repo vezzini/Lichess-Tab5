@@ -9,6 +9,22 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# OTA updates (src/update): a new version that resets before it marks
+# itself good (hal_ota_mark_good) goes back to the one before.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# An update must be signed (ECDSA P-256) by a key that signed the running
+# app: the release key, on a YubiKey (tools/sign_release.sh). The build does
+# not sign; local builds are unsigned and accept no updates. No secure boot:
+# the bootloader checks nothing and no eFuse is burned.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_ECDSA_V2_SCHEME=y
+CONFIG_SECURE_BOOT_ECDSA_KEY_LEN_256_BITS=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+# CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES is not set
+# The P4's ECDSA hardware is not reliable for every input (ESP-IDF marks it
+# so, from the chip's errata): check ECDSA signatures, the update's and TLS
+# certificates', in software.
+# CONFIG_MBEDTLS_HARDWARE_ECDSA_VERIFY is not set
 
 # --- PSRAM (32 MB) ---------------------------------------------------------
 CONFIG_SPIRAM=y

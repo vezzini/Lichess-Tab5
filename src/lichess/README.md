@@ -256,3 +256,17 @@ the waking touch, and switching off in `tests/app_ui_test.c`.
 
 Tests: the box after a crash in `tests/app_ui_test.c` (`SIM_CRASH`).
 
+- OTA updates (step 5): "Updates" in the menu's Device column asks GitHub
+  for the latest release (`src/update/update.c`), shows its version and
+  notes, and installs its `lichess_tab5.bin` into the other app slot with
+  a progress bar (`hal_ota_esp.c`, esp_https_ota), then restarts. Not
+  during a lichess game; an unsaved game is saved first. The version is
+  `firmware/version.txt`. The firmware takes an update only if it is signed
+  (ECDSA P-256) with a key that signed the running firmware, checked in
+  software (the P4's ECDSA hardware is not reliable for every input). With
+  rollback on, a new version that does not run for 20 s goes back to the
+  one before. Releases are signed with a key on a YubiKey: see
+  [docs/releasing.md](../../docs/releasing.md).
+
+Tests: `tests/update_test.c`, and the Updates box in `tests/app_ui_test.c`.
+

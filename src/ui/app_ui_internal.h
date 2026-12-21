@@ -83,11 +83,12 @@ typedef struct {
     lv_obj_t *menu_wifi;
     lv_obj_t *menu_account;
     lv_obj_t *menu_eval;
-    lv_obj_t *menu_sound, *menu_bright, *menu_board, *menu_power;
+    lv_obj_t *menu_sound, *menu_bright, *menu_board, *menu_update, *menu_power;
     lv_obj_t *battery;            /* charge left, by the menu button (hidden without one) */
     lv_obj_t *battery_body, *battery_tip, *battery_bar[5], *battery_bolt, *battery_pct;
     lv_obj_t *wake_cover;         /* over everything while the screen is off */
     lv_obj_t *power, *power_yes, *power_no;   /* the "Switch off?" box */
+    lv_obj_t *update, *update_text, *update_bar, *update_yes, *update_no;   /* the "Updates" box */
     lv_obj_t *menu_close;
 
     /* The Wi-Fi box while it is open (else NULL). */

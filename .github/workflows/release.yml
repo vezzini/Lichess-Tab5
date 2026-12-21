@@ -1,0 +1,50 @@
+name: Release
+
+# Push a tag "v1.2.3" (the same as firmware/version.txt): this builds the
+# firmware and makes a draft release with it, unsigned. Sign and publish it
+# with tools/sign_release.sh, which needs the release key on the YubiKey.
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free runner disk space (ESP-IDF image + managed components need ~10 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af
+
+      - uses: actions/checkout@v4
+
+      - name: The tag matches firmware/version.txt
+        run: |
+          want="v$(head -n1 firmware/version.txt | tr -d '[:space:]')"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but firmware/version.txt says $want"
+            exit 1
+          fi
+
+      - name: Build dev container image
+        run: docker build -t lichess-tab5-dev .devcontainer
+
+      - name: Build firmware (esp32p4, no Wi-Fi or token in it)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work/firmware lichess-tab5-dev \
+            idf.py set-target esp32p4 build
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          b=firmware/build
+          cp $b/bootloader/bootloader.bin $b/partition_table/partition-table.bin $b/ota_data_initial.bin \
+             $b/flash_args $b/lichess_tab5.bin .
+          gh release create "$GITHUB_REF_NAME" --draft --title "Lichess-Tab5 $GITHUB_REF_NAME" \
+            --notes "Not signed yet: tools/sign_release.sh $GITHUB_REF_NAME signs and publishes it." \
+            lichess_tab5.bin bootloader.bin partition-table.bin ota_data_initial.bin flash_args

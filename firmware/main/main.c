@@ -6,6 +6,7 @@
 #include <string.h>
 #include "hal/audio.h"
 #include "hal/display_input.h"
+#include "hal/ota.h"
 #include "hal/platform.h"
 #include "hal/storage.h"
 #include "net/net_check.h"
@@ -28,7 +29,7 @@ static const char *TAG = "main";
 void app_main(void)
 {
     crash_log_init();
-    ESP_LOGI(TAG, "Lichess-Tab5 starting");
+    ESP_LOGI(TAG, "Lichess-Tab5 %s starting", hal_app_version());
     if (!hal_display_init()) {
         return;
     }
@@ -62,7 +63,7 @@ void app_main(void)
      * it is back, check lichess.org again (and sign in if that never
      * happened). An unreachable lichess.org is tried again every minute. */
     bool was_up = hal_wifi_connected(), reached = ok;
-    int idle_s = 0, quiet_fails = 0;
+    int idle_s = 0, quiet_fails = 0, uptime_s = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
 #if CONFIG_TAB5_CRASH_TEST
@@ -73,6 +74,7 @@ void app_main(void)
             abort();
         }
 #endif
+        if (++uptime_s == 20) hal_ota_mark_good();         /* it started and runs: no rollback */
         bool up = hal_wifi_connected();
         idle_s++;
         if (!up && joining()) {

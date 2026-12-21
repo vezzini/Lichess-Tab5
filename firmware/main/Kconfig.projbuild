@@ -20,6 +20,15 @@ menu "Lichess-Tab5"
             in firmware/sdkconfig, which git ignores, and in the firmware image
             in plain text (no encrypted storage: see the plan).
 
+    config TAB5_UPDATE_REPO
+        string "GitHub repository for updates"
+        default "vezzini/Lichess-Tab5"
+        help
+            "Updates" in the menu offers this repository's latest release
+            (its lichess_tab5.bin). The Tab5 installs it only if it is signed
+            with a key that also signed the running firmware: a fork sets its
+            own repository here and signs with its own key.
+
     config TAB5_CRASH_TEST
         bool "Crash on purpose, to test crash logging"
         default n

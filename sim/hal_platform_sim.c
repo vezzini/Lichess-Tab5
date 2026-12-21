@@ -1,5 +1,6 @@
 // Simulator implementation of hal/platform.h: the host PC is already online.
 #include "hal/platform.h"
+#include "hal/ota.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -78,6 +79,35 @@ bool hal_power_external(void)
 static int s_power_offs;
 bool hal_power_off(void) { s_power_offs++; return false; }   /* the sim cannot switch off */
 int hal_power_sim_offs(void) { return s_power_offs; }
+
+/* The version: firmware/version.txt (sim/CMakeLists.txt). SIM_VERSION
+ * pretends another one. */
+const char *hal_app_version(void)
+{
+    const char *v = getenv("SIM_VERSION");
+    return v && *v ? v : APP_VERSION;
+}
+
+/* A pretend download: SIM_OTA_FAIL=<reason> makes it fail. */
+static int s_ota_restarts;
+bool hal_ota_install(const char *url, hal_ota_progress_cb progress, void *user, char *err, size_t err_len)
+{
+    (void)url;
+    for (int pct = 0; pct <= 100; pct += 10) {
+        const char *fail = getenv("SIM_OTA_FAIL");
+        if (fail && *fail && pct == 50) {
+            snprintf(err, err_len, "%s", fail);
+            return false;
+        }
+        if (progress) progress(pct, user);
+        usleep(20 * 1000);
+    }
+    return true;
+}
+
+void hal_ota_restart(void) { s_ota_restarts++; }
+int hal_ota_sim_restarts(void) { return s_ota_restarts; }
+void hal_ota_mark_good(void) {}
 
 /* SIM_CRASH=<text> pretends the last start ended in a crash. */
 bool hal_crash_last(char *out, size_t len)
