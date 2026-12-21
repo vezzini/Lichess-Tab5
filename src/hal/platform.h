@@ -1,4 +1,4 @@
-// HAL: Wi-Fi, battery, time. firmware -> esp_wifi_remote via ESP32-C6, PMIC ; sim -> stubs
+// HAL: Wi-Fi, battery and power, time. firmware -> esp_wifi_remote via ESP32-C6, charger + INA226 ; sim -> stubs
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -31,7 +31,13 @@ bool hal_wifi_ssid(char *out, size_t len);
 bool hal_wifi_address(char *out, size_t len);
 /** A random number from the platform's secure source (esp_random, getrandom). */
 uint32_t hal_random(void);
-int  hal_battery_percent(void);       /* -1 if unknown / on USB only */
+/** The power side (firmware: battery charging on, the battery monitor). */
+void hal_power_init(void);
+int  hal_battery_percent(void);       /* charge left 0..100; -1 if unknown (no battery, the sim) */
+/** On USB power (the battery charges). */
+bool hal_power_external(void);
+/** Switch the device off. Returns only if it cannot (on USB power, the sim). */
+bool hal_power_off(void);
 uint64_t hal_time_ms(void);           /* monotonic */
 
 #ifdef __cplusplus

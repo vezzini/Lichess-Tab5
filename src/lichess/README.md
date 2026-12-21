@@ -204,8 +204,7 @@ No secure boot, flash or NVS encryption (decided 2026-12-21).
   plays one for each new move in the same game, whoever made it (you, the
   computer, lichess, TV, a puzzle, a step in a review), and none for a new
   game, a jump or a move taken back.
-- The menu has two columns: Play (new game, saved games, puzzles, TV) on
-  the left, Settings on the right. "Sound" (loud, soft, off) and
+- The menu's "Sound" (loud, soft, off) and
   "Brightness" (100, 75, 50, 25%) step through their levels with the menu
   open and are kept ("sound", "bright").
 
@@ -221,4 +220,24 @@ Tests: `tests/sound_test.c`, and the sounds and both settings in
 
 Tests: the themes in `tests/board_view_test.c`, the setting and the menu
 during a lichess game in `tests/app_ui_test.c`.
+
+- Battery and sleep (step 3): `hal_power_esp.c` turns battery charging on
+  at start-up (the IP2326 charger is off until the firmware enables it, as
+  in M5Stack's own demo) and reads the pack voltage from the INA226 at 0x41;
+  `src/power/battery.c` turns it into charge left. USB power is told from
+  the INA226's current (the pack charging, or nearly no current, rather than
+  the few hundred mA drawn on battery); the charger's status pin only says
+  whether it is charging. The panel shows a battery by the menu button: five
+  bars, one for every 20%, with the percentage below, in red at 10% or less.
+  On USB power a bolt sits in it and the bars fill up again and again.
+  No touch for 2 minutes dims the screen, 5 minutes turns it off; the first
+  touch after that only wakes it. The screen stays on through a lichess game
+  and for a challenge or a game to resume; lichess TV only dims.
+- The menu has three columns: Play (games, puzzles, TV), Settings (eval
+  bar, sound, brightness, board) and Device (Wi-Fi, lichess account, power
+  off). "Power off" switches the Tab5 off on battery (pulses on the power-off
+  line of the IO expander at 0x44); on USB power it cannot, and says so.
+
+Tests: `tests/battery_test.c`; the battery shown, dimming, the screen off and
+the waking touch, and switching off in `tests/app_ui_test.c`.
 

@@ -31,6 +31,7 @@ void app_main(void)
     }
     if (!hal_storage_init()) ESP_LOGE(TAG, "no file system: games will not be saved");
     hal_audio_init();
+    hal_power_init();
     /* The token set from the setup page if there is one, else the build-time one. */
     if (token_setup_load(CONFIG_TAB5_LICHESS_TOKEN)) ESP_LOGI(TAG, "using the lichess token saved on the Tab5");
     hal_display_lock(0);

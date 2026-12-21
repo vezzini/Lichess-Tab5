@@ -60,7 +60,24 @@ uint32_t hal_random(void)
     if (getrandom(&r, sizeof(r), 0) != (ssize_t)sizeof(r)) r = (uint32_t)time(NULL) * 2654435761u;
     return r;
 }
-int hal_battery_percent(void) { return -1; }
+/* No battery in the sim; tests set SIM_BATTERY (percent) and SIM_ON_USB. */
+void hal_power_init(void) {}
+
+int hal_battery_percent(void)
+{
+    const char *v = getenv("SIM_BATTERY");
+    return v && *v ? atoi(v) : -1;
+}
+
+bool hal_power_external(void)
+{
+    const char *v = getenv("SIM_ON_USB");
+    return v && *v == '1';
+}
+
+static int s_power_offs;
+bool hal_power_off(void) { s_power_offs++; return false; }   /* the sim cannot switch off */
+int hal_power_sim_offs(void) { return s_power_offs; }
 
 uint64_t hal_time_ms(void)
 {

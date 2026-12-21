@@ -1367,6 +1367,91 @@ static void test_board_theme(void)
     CHECK(ui->menu == NULL);
 }
 
+/* The battery by the menu button, dimming and the screen off (the first
+ * touch only wakes it), and switching off from the menu. */
+static void test_power(void)
+{
+    setenv("SIM_BATTERY", "57", 1);
+    setenv("SIM_ON_USB", "0", 1);
+    run(10200);                                         /* read every 10 s */
+    CHECK(!hidden(ui->battery) && strcmp(lv_label_get_text(ui->battery_pct), "57%") == 0);
+    CHECK(hidden(ui->battery_bolt));                    /* on battery: no bolt */
+    int lit = 0;                                        /* 57%: three bars of five, still */
+    for (int i = 0; i < 5; i++) lit += lv_obj_get_style_bg_opa(ui->battery_bar[i], 0) == LV_OPA_COVER;
+    CHECK(lit == 3);
+    run(1000);
+    lit = 0;
+    for (int i = 0; i < 5; i++) lit += lv_obj_get_style_bg_opa(ui->battery_bar[i], 0) == LV_OPA_COVER;
+    CHECK(lit == 3);
+    setenv("SIM_ON_USB", "1", 1);
+    run(10200);
+    CHECK(!hidden(ui->battery_bolt));                   /* charging: the bolt */
+    bool more = false;                                  /* and the bars fill up */
+    for (int t = 0; t < 10 && !more; t++) {
+        run(450);
+        int n = 0;
+        for (int i = 0; i < 5; i++) n += lv_obj_get_style_bg_opa(ui->battery_bar[i], 0) == LV_OPA_COVER;
+        more = n > 3;
+    }
+    CHECK(more);
+    setenv("SIM_BATTERY", "100", 1);                    /* the widest it gets */
+    run(10200);
+    shot("37_battery");
+    setenv("SIM_ON_USB", "0", 1);
+    setenv("SIM_BATTERY", "8", 1);                      /* low: red */
+    run(10200);
+    shot("37_battery_low");
+    setenv("SIM_ON_USB", "1", 1);
+    setenv("SIM_BATTERY", "57", 1);
+
+    new_game(0, 0, 1);                                  /* a game against a friend */
+    app_ui_set_sleep_ms(1000, 3000);
+    lv_display_trigger_activity(NULL);
+    run(500);
+    CHECK(app_ui_sleep_level() == 0 && hal_display_sim_brightness() == 100);
+    run(800);
+    CHECK(app_ui_sleep_level() == 1 && hal_display_sim_brightness() == 25);
+    tap_point(centre_of("h3"));                         /* dimmed: a touch wakes it */
+    CHECK(app_ui_sleep_level() == 0 && hal_display_sim_brightness() == 100);
+    run(3300);
+    CHECK(app_ui_sleep_level() == 2 && hal_display_sim_brightness() == 0);
+    tap_point(centre_of("e2"));                         /* off: the touch only wakes */
+    CHECK(app_ui_sleep_level() == 0 && hal_display_sim_brightness() == 100);
+    CHECK(board_view_selected(ui->board) == -1);
+    play("e2e4");                                       /* then the board works */
+    CHECK(cc_ply_count(ui->game) == 1);
+    app_ui_set_sleep_ms(2 * 60 * 1000, 5 * 60 * 1000);
+
+    /* On USB it cannot switch off: the box says so. */
+    open_menu();
+    tap_obj(ui->menu_power);
+    run(100);
+    CHECK(ui->menu == NULL && ui->power != NULL && ui->power_yes == NULL);
+    shot("38_power_usb");
+    tap_obj(ui->power_no);
+    run(100);
+    CHECK(ui->power == NULL);
+    /* On battery: asked, then switched off (the sim stays on and says so). */
+    setenv("SIM_ON_USB", "0", 1);
+    open_menu();
+    tap_obj(ui->menu_power);
+    run(100);
+    CHECK(ui->power != NULL && ui->power_yes != NULL);
+    shot("39_power_ask");
+    int offs = hal_power_sim_offs();
+    tap_obj(ui->power_yes);
+    run(100);
+    CHECK(hal_power_sim_offs() == offs + 1);
+    CHECK(ui->power != NULL && ui->power_yes == NULL);  /* "still on" */
+    tap_obj(ui->power_no);
+    run(100);
+    CHECK(ui->power == NULL);
+
+    unsetenv("SIM_BATTERY");                            /* no battery: nothing shown */
+    run(10200);
+    CHECK(hidden(ui->battery));
+}
+
 int main(void)
 {
     char dir[] = "/tmp/app_ui_test.XXXXXX";
@@ -1403,6 +1488,7 @@ int main(void)
     test_review();
     test_sounds();
     test_board_theme();
+    test_power();
     test_wifi();
     test_account_box();
 

@@ -83,7 +83,11 @@ typedef struct {
     lv_obj_t *menu_wifi;
     lv_obj_t *menu_account;
     lv_obj_t *menu_eval;
-    lv_obj_t *menu_sound, *menu_bright, *menu_board;
+    lv_obj_t *menu_sound, *menu_bright, *menu_board, *menu_power;
+    lv_obj_t *battery;            /* charge left, by the menu button (hidden without one) */
+    lv_obj_t *battery_body, *battery_tip, *battery_bar[5], *battery_bolt, *battery_pct;
+    lv_obj_t *wake_cover;         /* over everything while the screen is off */
+    lv_obj_t *power, *power_yes, *power_no;   /* the "Switch off?" box */
     lv_obj_t *menu_close;
 
     /* The Wi-Fi box while it is open (else NULL). */
@@ -127,3 +131,8 @@ const char *app_ui_move_cell(int row, int col);
 
 /* True while waiting for the engine's move. */
 bool app_ui_engine_thinking(void);
+
+/** Dim after `dim_ms` without a touch, screen off after `off_ms` (tests use short ones). */
+void app_ui_set_sleep_ms(uint32_t dim_ms, uint32_t off_ms);
+/** 0 awake, 1 dimmed, 2 screen off. */
+int app_ui_sleep_level(void);

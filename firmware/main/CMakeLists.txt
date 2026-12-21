@@ -11,6 +11,8 @@ idf_component_register(
         "hal_storage_esp.c"
         "hal_web_esp.c"
         "hal_audio_esp.c"
+        "hal_power_esp.c"
+        "${SHARED}/power/battery.c"
         "${SHARED}/audio/sound_synth.c"
         "${SHARED}/ui/app_ui.c"
         "${SHARED}/net/net_check.c"

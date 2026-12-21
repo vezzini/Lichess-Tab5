@@ -126,6 +126,13 @@ add_executable(sound_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/sound_test.c)
 target_compile_options(sound_test PRIVATE -Wall -Wextra)
 target_link_libraries(sound_test PRIVATE sound)
 add_test(NAME sound COMMAND sound_test)
+add_library(battery STATIC ${SHARED}/power/battery.c)
+target_include_directories(battery PUBLIC ${SHARED})
+target_compile_options(battery PRIVATE -Wall -Wextra)
+add_executable(battery_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/battery_test.c)
+target_compile_options(battery_test PRIVATE -Wall -Wextra)
+target_link_libraries(battery_test PRIVATE battery)
+add_test(NAME battery COMMAND battery_test)
 
 # The lichess games run against the scripted HTTP layer (it replaces libcurl's).
 add_executable(app_ui_test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/app_ui_test.c

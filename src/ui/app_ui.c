@@ -4,6 +4,7 @@
 #include "games/game_store.h"
 #include "hal/audio.h"
 #include "hal/display_input.h"
+#include "hal/platform.h"
 #include "hal/storage.h"
 #include "lichess/lichess_challenge.h"
 #include "lichess/lichess_events.h"
@@ -149,6 +150,17 @@ static struct {
     bool low_time;                              /* warned once this game */
 } s_snd = { .mode = -1 };
 static void sound_check(void);
+static void wake_pressed(lv_event_t *e);
+static lv_obj_t *new_box(const char *title_text, int32_t width);
+static void style_dialog_button(lv_obj_t *b, int32_t w, lv_event_cb_t cb, void *user);
+static void finish_footer(lv_obj_t *mb, lv_obj_t *primary);
+
+/* Dimming and sleep: no touch for a while dims the screen, then turns it
+ * off; the first touch after that only wakes it. */
+#define BATTERY_EVERY_MS 10000
+static uint32_t s_dim_after_ms = 2 * 60 * 1000, s_off_after_ms = 5 * 60 * 1000;
+static int s_sleep;                         /* 0 awake, 1 dimmed, 2 off */
+static uint32_t s_battery_at;
 static char s_an_fen[ENGINE_EVAL_FEN_MAX];  /* the position the hint and eval are about */
 static char s_an_asked[ENGINE_EVAL_FEN_MAX];/* the position asked about last */
 static engine_eval_result_t s_an;           /* the answer for s_an_fen, if s_an_have */
@@ -746,6 +758,8 @@ static void poll_events(void)
 
 static void poll_account(void);
 
+static void poll_power(void);
+
 static void poll_timer(lv_timer_t *t)
 {
     (void)t;
@@ -758,6 +772,7 @@ static void poll_timer(lv_timer_t *t)
     poll_lichess();
     poll_account();
     sound_check();
+    poll_power();
 }
 
 /* Leave the lichess game (for a new one): resign it, or abort it if it has
@@ -1607,6 +1622,208 @@ static void set_board_theme(int theme)
     hal_storage_set_str("board", v);
 }
 
+/* ---- battery, sleep and switching off ------------------------------------ */
+
+/* A small battery by the menu button: five bars for the charge left (one
+ * for every 20%), red when it runs low; while it charges a bolt sits in it
+ * and the bars fill up from the charge left, again and again. The
+ * percentage is below it. Together they are as tall as the title. */
+#define BATT_W 46
+#define BATT_H 20
+#define BATT_BARS 5
+#define BATT_ANIM_MS 450
+#define BOLT_COLOR 0xE8B931
+static int s_batt_level = -1;               /* bars for the charge left, 1..5 */
+static bool s_batt_charging;
+static int s_batt_frame;
+
+static void draw_battery_bars(void)
+{
+    int lit = s_batt_level;
+    if (s_batt_charging && s_batt_level < BATT_BARS)
+        lit = s_batt_level + s_batt_frame % (BATT_BARS - s_batt_level + 1);
+    for (int i = 0; i < BATT_BARS; i++)
+        lv_obj_set_style_bg_opa(s_ui.battery_bar[i], i < lit ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+}
+
+static void battery_anim(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_batt_charging || s_batt_level >= BATT_BARS) return;
+    s_batt_frame++;
+    draw_battery_bars();
+}
+
+static void update_battery(void)
+{
+    int pct = hal_battery_percent();
+    lv_obj_update_flag(s_ui.battery, LV_OBJ_FLAG_HIDDEN, pct < 0);
+    if (pct < 0) return;
+    bool charging = hal_power_external();
+    bool low = pct <= 10 && !charging;
+    uint32_t c = low ? ERROR_RED : PANEL_MUTED;
+    lv_obj_set_style_border_color(s_ui.battery_body, lv_color_hex(c), 0);
+    lv_obj_set_style_bg_color(s_ui.battery_tip, lv_color_hex(c), 0);
+    for (int i = 0; i < BATT_BARS; i++) lv_obj_set_style_bg_color(s_ui.battery_bar[i], lv_color_hex(c), 0);
+    int level = (pct + 19) / 20;
+    s_batt_level = level < 1 ? 1 : level > BATT_BARS ? BATT_BARS : level;
+    if (charging != s_batt_charging) s_batt_frame = 0;
+    s_batt_charging = charging;
+    draw_battery_bars();
+    lv_obj_update_flag(s_ui.battery_bolt, LV_OBJ_FLAG_HIDDEN, !charging);
+    lv_label_set_text_fmt(s_ui.battery_pct, "%d%%", pct);
+    lv_obj_set_style_text_color(s_ui.battery_pct, lv_color_hex(c), 0);
+}
+
+static lv_obj_t *plain_obj(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    return o;
+}
+
+static void create_battery(lv_obj_t *parent)
+{
+    lv_obj_t *col = plain_obj(parent);
+    s_ui.battery = col;
+    lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(col, 0, 0);
+    lv_obj_set_style_translate_y(col, 1, 0);           /* centred on the title's digits */
+    lv_obj_t *icon = plain_obj(col);
+    lv_obj_set_size(icon, BATT_W + 4, BATT_H);
+    s_ui.battery_body = plain_obj(icon);
+    lv_obj_set_size(s_ui.battery_body, BATT_W, BATT_H);
+    lv_obj_set_style_border_width(s_ui.battery_body, 2, 0);
+    lv_obj_set_style_radius(s_ui.battery_body, 3, 0);
+    lv_obj_set_style_pad_all(s_ui.battery_body, 2, 0);
+    lv_obj_set_flex_flow(s_ui.battery_body, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(s_ui.battery_body, 2, 0);
+    for (int i = 0; i < BATT_BARS; i++) {
+        s_ui.battery_bar[i] = plain_obj(s_ui.battery_body);
+        lv_obj_set_size(s_ui.battery_bar[i], (BATT_W - 8 - 2 * (BATT_BARS - 1)) / BATT_BARS, lv_pct(100));
+        lv_obj_set_style_radius(s_ui.battery_bar[i], 1, 0);
+    }
+    s_ui.battery_tip = plain_obj(icon);
+    lv_obj_set_size(s_ui.battery_tip, 3, 8);
+    lv_obj_set_pos(s_ui.battery_tip, BATT_W, (BATT_H - 8) / 2);
+    lv_obj_set_style_bg_opa(s_ui.battery_tip, LV_OPA_COVER, 0);
+    s_ui.battery_bolt = lv_label_create(icon);          /* over the bars */
+    lv_obj_set_style_text_font(s_ui.battery_bolt, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(s_ui.battery_bolt, lv_color_hex(BOLT_COLOR), 0);
+    lv_label_set_text(s_ui.battery_bolt, LV_SYMBOL_CHARGE);
+    lv_obj_align(s_ui.battery_bolt, LV_ALIGN_CENTER, -2, 0);
+    s_ui.battery_pct = lv_label_create(col);
+    lv_obj_set_style_text_font(s_ui.battery_pct, &lv_font_montserrat_16, 0);
+    lv_label_set_text(s_ui.battery_pct, "");
+    lv_obj_add_flag(col, LV_OBJ_FLAG_HIDDEN);
+    lv_timer_create(battery_anim, BATT_ANIM_MS, NULL);
+}
+
+static void set_sleep(int level)
+{
+    if (level == s_sleep) return;
+    s_sleep = level;
+    int full = BRIGHT_LEVELS[s_bright_level];
+    hal_display_set_brightness(level == 0 ? full : level == 1 ? (full / 4 > 5 ? full / 4 : 5) : 0);
+    if (level == 2 && !s_ui.wake_cover) {
+        /* Over everything: the touch that wakes the screen does nothing else. */
+        s_ui.wake_cover = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(s_ui.wake_cover);
+        lv_obj_set_size(s_ui.wake_cover, lv_pct(100), lv_pct(100));
+        lv_obj_add_flag(s_ui.wake_cover, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(s_ui.wake_cover, wake_pressed, LV_EVENT_PRESSED, NULL);
+    } else if (level < 2 && s_ui.wake_cover) {
+        lv_obj_delete_async(s_ui.wake_cover);
+        s_ui.wake_cover = NULL;
+    }
+}
+
+static void wake_pressed(lv_event_t *e)
+{
+    (void)e;
+    set_sleep(0);
+}
+
+/* The screen stays on through a lichess game (the clock runs) and for a
+ * challenge or a game to resume; lichess TV only dims. */
+static void poll_power(void)
+{
+    if (!s_battery_at || lv_tick_elaps(s_battery_at) >= BATTERY_EVERY_MS) {
+        s_battery_at = lv_tick_get() | 1;
+        update_battery();
+    }
+    uint32_t idle = lv_display_get_inactive_time(NULL);
+    bool stay_on = lichess_live() || s_ui.challenge || s_ui.resume || s_ui.power;
+    int want = 0;
+    if (!stay_on) {
+        if (idle >= s_off_after_ms && s_mode != MODE_TV) want = 2;
+        else if (idle >= s_dim_after_ms) want = 1;
+    }
+    if (want > s_sleep || (want == 0 && s_sleep == 1) || (stay_on && s_sleep)) set_sleep(want);
+}
+
+void app_ui_set_sleep_ms(uint32_t dim_ms, uint32_t off_ms)
+{
+    s_dim_after_ms = dim_ms;
+    s_off_after_ms = off_ms;
+}
+
+int app_ui_sleep_level(void) { return s_sleep; }
+
+static void close_power_box(void)
+{
+    if (!s_ui.power) return;
+    lv_msgbox_close_async(s_ui.power);
+    s_ui.power = s_ui.power_yes = s_ui.power_no = NULL;
+}
+
+static void power_clicked(lv_event_t *e)
+{
+    bool yes = (bool)(uintptr_t)lv_event_get_user_data(e);
+    close_power_box();
+    if (!yes) return;
+    if (board_game_unsaved()) save_game_as(NULL);
+    if (!hal_power_off()) {                             /* still here: it could not */
+        lv_obj_t *mb = new_box("The Tab5 is still on", 640);
+        s_ui.power = mb;
+        lv_obj_t *l = lv_label_create(lv_msgbox_get_content(mb));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(l, lv_pct(100));
+        lv_label_set_text(l, hal_power_external() ? "It cannot switch off while the USB cable is plugged in."
+                                                  : "It did not switch off. Use the power button: press it twice.");
+        s_ui.power_no = lv_msgbox_add_footer_button(mb, "Close");
+        style_dialog_button(s_ui.power_no, 200, power_clicked, (void *)(uintptr_t)false);
+        finish_footer(mb, s_ui.power_no);
+    }
+}
+
+static void open_power_box(void)
+{
+    if (s_ui.power) return;
+    lv_obj_t *mb = new_box("Switch the Tab5 off?", 640);
+    s_ui.power = mb;
+    lv_obj_t *l = lv_label_create(lv_msgbox_get_content(mb));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, lv_pct(100));
+    if (hal_power_external())
+        lv_label_set_text(l, "It cannot switch off while the USB cable is plugged in: unplug it first.");
+    else if (lichess_live())
+        lv_label_set_text(l, "Your lichess game goes on without you: your clock keeps running.");
+    else
+        lv_label_set_text(l, "A game in progress is saved. Press the power button to switch it on again.");
+    s_ui.power_no = lv_msgbox_add_footer_button(mb, hal_power_external() ? "Close" : "Cancel");
+    style_dialog_button(s_ui.power_no, 200, power_clicked, (void *)(uintptr_t)false);
+    if (!hal_power_external()) {
+        s_ui.power_yes = lv_msgbox_add_footer_button(mb, "Switch off");
+        style_dialog_button(s_ui.power_yes, 220, power_clicked, (void *)(uintptr_t)true);
+        lv_obj_set_style_bg_color(s_ui.power_yes, lv_color_hex(ERROR_RED), 0);
+    }
+    finish_footer(mb, NULL);
+}
+
 static void on_move(board_view_t *bv, const char *san, void *user)
 {
     (void)bv; (void)san; (void)user;
@@ -2073,7 +2290,7 @@ static void challenge_answered(lv_event_t *e)
 static void maybe_show_challenge(void)
 {
     if (!s_incoming_n || s_ui.challenge || s_ui.resume || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games || s_ui.power) return;
     if (lichess_live() || s_accepted_id[0]) return;     /* after this game */
     const lichess_event_t *c = &s_incoming[0];
     lv_obj_t *mb = new_box("Challenge", 760);
@@ -2151,7 +2368,7 @@ static void resume_answered(lv_event_t *e)
 static void maybe_show_resume(void)
 {
     if (!s_resumable_n || s_ui.resume || s_ui.challenge || s_ui.dialog || s_ui.account || s_ui.confirm ||
-        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games) return;
+        s_ui.name_box || s_ui.menu || s_ui.wifi || s_ui.games || s_ui.power) return;
     if (lichess_busy()) return;
     while (s_resumable_n && (strcmp(s_resumable[0].id, s_lst.game_id) == 0 || strcmp(s_resumable[0].id, s_lg.id) == 0))
         remove_resumable(s_resumable[0].id);           /* the game on the board */
@@ -2368,7 +2585,7 @@ static void close_menu(void)
     lv_msgbox_close_async(s_ui.menu);
     s_ui.menu = s_ui.menu_new = s_ui.menu_games = s_ui.menu_daily = s_ui.menu_puzzle = s_ui.menu_tv = NULL;
     s_ui.menu_wifi = s_ui.menu_account = s_ui.menu_eval = s_ui.menu_close = NULL;
-    s_ui.menu_sound = s_ui.menu_bright = s_ui.menu_board = NULL;
+    s_ui.menu_sound = s_ui.menu_bright = s_ui.menu_board = s_ui.menu_power = NULL;
 }
 
 static const char *sound_text(void)
@@ -2393,7 +2610,7 @@ static const char *board_text(void)
 }
 
 typedef enum { MENU_CLOSE, MENU_NEW, MENU_DAILY, MENU_PUZZLE, MENU_TV, MENU_WIFI, MENU_ACCOUNT, MENU_EVAL, MENU_GAMES,
-               MENU_SOUND, MENU_BRIGHT, MENU_BOARD } menu_item_t;
+               MENU_SOUND, MENU_BRIGHT, MENU_BOARD, MENU_POWER } menu_item_t;
 
 static void menu_clicked(lv_event_t *e)
 {
@@ -2425,6 +2642,7 @@ static void menu_clicked(lv_event_t *e)
     case MENU_ACCOUNT: account_clicked(NULL); break;
     case MENU_EVAL:    set_evalbar(!s_evalbar_on); break;
     case MENU_GAMES:   open_games_box(); break;
+    case MENU_POWER:   open_power_box(); break;
     default: break;
     }
 }
@@ -2448,7 +2666,7 @@ static lv_obj_t *menu_row(lv_obj_t *parent)
     return row;
 }
 
-#define MENU_BUTTON_W 400
+#define MENU_BUTTON_W 373          /* three columns fill the 1200 px box */
 
 static lv_obj_t *menu_column(lv_obj_t *parent)
 {
@@ -2465,49 +2683,48 @@ static void menu_button_clicked(lv_event_t *e)
 {
     (void)e;
     if (s_ui.menu || s_ui.dialog || s_ui.account || s_ui.confirm || s_ui.challenge || s_ui.resume || s_ui.wifi ||
-        s_ui.games)
+        s_ui.games || s_ui.power)
         return;
-    lv_obj_t *mb = new_box("Menu", 880);
+    lv_obj_t *mb = new_box("Menu", 1200);
     s_ui.menu = mb;
     lv_obj_t *content = lv_msgbox_get_content(mb);
     lv_obj_set_style_pad_all(content, 16, 0);
     lv_obj_set_style_pad_row(content, 10, 0);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
-    /* Two columns: games, puzzles and TV on the left; the settings on the right. */
+    /* Three columns: games, puzzles and TV; the settings; the Tab5 itself. */
     lv_obj_t *cols = menu_row(content);
     lv_obj_set_style_pad_column(cols, 24, 0);
-    lv_obj_t *left = menu_column(cols), *right = menu_column(cols);
-    menu_section(left, "Play");
-    s_ui.menu_new = dialog_button(left, LV_SYMBOL_PLUS "  New game", MENU_BUTTON_W, menu_clicked,
+    lv_obj_t *play = menu_column(cols), *settings = menu_column(cols), *device = menu_column(cols);
+    menu_section(play, "Play");
+    s_ui.menu_new = dialog_button(play, LV_SYMBOL_PLUS "  New game", MENU_BUTTON_W, menu_clicked,
                                   (void *)(uintptr_t)MENU_NEW);
-    s_ui.menu_games = dialog_button(left, "Saved games", MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_GAMES);
-    s_ui.menu_daily = dialog_button(left, "Puzzle of the day", MENU_BUTTON_W, menu_clicked,
+    s_ui.menu_games = dialog_button(play, "Saved games", MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_GAMES);
+    s_ui.menu_daily = dialog_button(play, "Puzzle of the day", MENU_BUTTON_W, menu_clicked,
                                     (void *)(uintptr_t)MENU_DAILY);
-    s_ui.menu_puzzle = dialog_button(left, "Random puzzle", MENU_BUTTON_W, menu_clicked,
+    s_ui.menu_puzzle = dialog_button(play, "Random puzzle", MENU_BUTTON_W, menu_clicked,
                                      (void *)(uintptr_t)MENU_PUZZLE);
-    s_ui.menu_tv = dialog_button(left, LV_SYMBOL_VIDEO "  lichess TV", MENU_BUTTON_W, menu_clicked,
+    s_ui.menu_tv = dialog_button(play, LV_SYMBOL_VIDEO "  lichess TV", MENU_BUTTON_W, menu_clicked,
                                  (void *)(uintptr_t)MENU_TV);
-    menu_section(right, "Settings");
-    s_ui.menu_wifi = dialog_button(right, "Wi-Fi", MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_WIFI);
-    s_ui.menu_account = dialog_button(right, "lichess account", MENU_BUTTON_W, menu_clicked,
-                                      (void *)(uintptr_t)MENU_ACCOUNT);
-    s_ui.menu_eval = dialog_button(right, s_evalbar_on ? "Eval bar: on" : "Eval bar: off", MENU_BUTTON_W,
-                                   menu_clicked, (void *)(uintptr_t)MENU_EVAL);
-    s_ui.menu_sound = dialog_button(right, sound_text(), MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_SOUND);
-    s_ui.menu_bright = dialog_button(right, bright_text(), MENU_BUTTON_W, menu_clicked,
-                                     (void *)(uintptr_t)MENU_BRIGHT);
-    s_ui.menu_board = dialog_button(right, board_text(), MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_BOARD);
     if (lichess_live()) {
-        lv_obj_t *note = menu_section(left, "A puzzle or lichess TV resigns your lichess game.");
+        lv_obj_t *note = menu_section(play, "A puzzle or lichess TV resigns your lichess game.");
         lv_obj_set_width(note, MENU_BUTTON_W);
         lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
     }
-    /* Shorter buttons than in other boxes: six settings fit without scrolling. */
-    for (lv_obj_t *col = left; col; col = col == left ? right : NULL)
-        for (uint32_t i = 0; i < lv_obj_get_child_count(col); i++) {
-            lv_obj_t *b = lv_obj_get_child(col, (int32_t)i);
-            if (lv_obj_check_type(b, &lv_button_class)) lv_obj_set_height(b, 56);
-        }
+    menu_section(settings, "Settings");
+    s_ui.menu_eval = dialog_button(settings, s_evalbar_on ? "Eval bar: on" : "Eval bar: off", MENU_BUTTON_W,
+                                   menu_clicked, (void *)(uintptr_t)MENU_EVAL);
+    s_ui.menu_sound = dialog_button(settings, sound_text(), MENU_BUTTON_W, menu_clicked,
+                                    (void *)(uintptr_t)MENU_SOUND);
+    s_ui.menu_bright = dialog_button(settings, bright_text(), MENU_BUTTON_W, menu_clicked,
+                                     (void *)(uintptr_t)MENU_BRIGHT);
+    s_ui.menu_board = dialog_button(settings, board_text(), MENU_BUTTON_W, menu_clicked,
+                                    (void *)(uintptr_t)MENU_BOARD);
+    menu_section(device, "Device");
+    s_ui.menu_wifi = dialog_button(device, "Wi-Fi", MENU_BUTTON_W, menu_clicked, (void *)(uintptr_t)MENU_WIFI);
+    s_ui.menu_account = dialog_button(device, "lichess account", MENU_BUTTON_W, menu_clicked,
+                                      (void *)(uintptr_t)MENU_ACCOUNT);
+    s_ui.menu_power = dialog_button(device, LV_SYMBOL_POWER "  Power off", MENU_BUTTON_W, menu_clicked,
+                                    (void *)(uintptr_t)MENU_POWER);
     s_ui.menu_close = lv_msgbox_add_footer_button(mb, "Close");
     style_dialog_button(s_ui.menu_close, 200, menu_clicked, (void *)(uintptr_t)MENU_CLOSE);
     finish_footer(mb, NULL);
@@ -3009,6 +3226,12 @@ void app_ui_create(const char *platform_name)
     lv_obj_set_style_text_color(title, lv_color_hex(PANEL_TEXT), 0);
     lv_label_set_text(title, "Lichess-Tab5");
     s_ui.title = title;
+    lv_obj_t *spacer = plain_obj(header);              /* pushes the battery to the right */
+    lv_obj_set_height(spacer, 1);
+    lv_obj_set_flex_grow(spacer, 1);
+    create_battery(header);
+    lv_obj_t *gap = plain_obj(header);
+    lv_obj_set_size(gap, 14, 1);
     s_ui.menu_button = panel_button(header, LV_SYMBOL_LIST, menu_button_clicked);
     lv_obj_set_flex_grow(s_ui.menu_button, 0);
     lv_obj_set_size(s_ui.menu_button, 72, 64);

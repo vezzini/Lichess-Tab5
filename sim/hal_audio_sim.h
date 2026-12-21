@@ -8,3 +8,6 @@ int hal_audio_sim_volume(void);
 
 /** The last brightness set (the sim has no backlight). */
 int hal_display_sim_brightness(void);
+
+/** How often the app asked the sim to switch off (it cannot). */
+int hal_power_sim_offs(void);

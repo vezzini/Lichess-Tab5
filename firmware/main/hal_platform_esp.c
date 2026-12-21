@@ -248,6 +248,4 @@ bool hal_wifi_address(char *out, size_t len)
 
 uint32_t hal_random(void) { return esp_random(); }   /* hardware RNG (Wi-Fi is on) */
 
-int hal_battery_percent(void) { return -1; }   /* PMIC readout comes in M6 */
-
 uint64_t hal_time_ms(void) { return (uint64_t)(esp_timer_get_time() / 1000); }
