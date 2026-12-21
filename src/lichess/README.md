@@ -73,7 +73,7 @@ Tests: `tests/lichess_game_test.c`.
 
 Tests: `tests/app_ui_test.c` plays a game against a scripted lichess stream.
 
-## M4: online play (in progress)
+## M4: online play (done)
 
 - `lichess_events.h` (step 1): the account's event stream
   (`GET /api/stream/event`): games starting and ending, challenges arriving,
@@ -122,7 +122,7 @@ M4 was tested on the Tab5 (seeks, a challenge to a bot, resuming after a
 restart); offers from a person, incoming challenges and a Wi-Fi drop only in
 the simulator so far.
 
-## M5: lichess extras (in progress)
+## M5: lichess extras (done)
 
 - `lichess_puzzle.h` (step 1): the puzzle of the day (`/api/puzzle/daily`)
   or a random one (`/api/puzzle/next`), fetched without the token, so they
@@ -185,5 +185,11 @@ Tests: `tests/lichess_puzzle_test.c`, `tests/lichess_tv_test.c`,
 the list in `tests/game_store_test.c`, and a puzzle, TV, the analysis and a
 review in `tests/app_ui_test.c`.
 
-Next: the M5 device test.
+M5 was tested on the Tab5 (step 5): puzzles, TV, the eval bar and hints
+(lichess cloud, then stockfish.online out of the book), a restart with the
+eval bar on, reviewing a saved game, and the Wi-Fi settings. Switching the
+Tab5 off with the power button while on USB gives a few watchdog restarts
+instead; that is the Tab5's power circuit, not the app.
+
+Next: M6, hardening (flash encryption, eFuses).
 
