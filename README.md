@@ -9,6 +9,8 @@ Games run through the official Lichess API. Stockfish runs server-side and never
 
 You need an M5Stack Tab5 and a USB-C cable. You don't need Docker or a toolchain.
 
+The easiest way is [M5Burner](https://docs.m5stack.com/en/uiflow/m5burner/intro): search for **TabChess** and burn it. Or flash it by hand:
+
 1. Download `tabchess_full.bin` from the [latest release](https://github.com/vezzini/TabChess/releases/latest).
 2. Plug the Tab5 into your computer.
 3. Install [esptool](https://docs.espressif.com/projects/esptool/) (`pip install esptool`) and flash the file at address 0:

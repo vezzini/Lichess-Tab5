@@ -65,6 +65,13 @@ flash a release signed with it over USB once.
    the signed app is intact in it, and uploads it too.
 4. Edit the release's notes on GitHub: the Tab5 shows them before it
    installs.
+5. Update the M5Burner listing: in M5Burner (signed in with the M5Stack
+   account), USER CUSTOM, edit the TabChess entry, set the new version and
+   upload `tabchess_full.bin` downloaded from the published release (not a
+   local build: it is not signed and a Tab5 burned with it takes no
+   updates). Check the SHA-256 against the release file, then burn it onto
+   a Tab5 from the listing, without erasing the whole flash, and see that
+   it boots.
 
 ## The single-file image (M5Burner, web flashers)
 
