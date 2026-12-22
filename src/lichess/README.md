@@ -247,9 +247,14 @@ the waking touch, and switching off in `tests/app_ui_test.c`.
   in RAM that a reset leaves alone, and a panic adds its reason, the task
   and the program counter, return address and stack pointer (for abort(),
   its message with the caller's address). At the next start after a panic,
-  a watchdog or a brown-out, the report goes over USB and is appended to
+  the interrupt watchdog or a brown-out, the report goes over USB and
+  is appended to
   `crash.log` on the storage partition (the newest 16 KB are kept), and the
-  screen says "The Tab5 restarted" with a one-line summary. Look up the
+  screen says "The Tab5 restarted" with a one-line summary.
+  A plain core-watchdog reset is not logged (since 0.7.0): a press of the
+  power button on USB gives the same reset code, which made false
+  "watchdog" entries. That leaves out a hang early in a start, which only
+  the bootloader's 9 s watchdog catches; the task watchdog only warns. Look up the
   addresses with `riscv32-esp-elf-addr2line -e build/lichess_tab5.elf`
   from the same build (the report names its ELF). There is no core dump: it
   would need a partition taken from the saved games. To try it, turn on

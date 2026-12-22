@@ -143,7 +143,16 @@ static const char *reset_name(esp_reset_reason_t r)
 
 void crash_log_init(void)
 {
-    const char *why = reset_name(esp_reset_reason());
+    esp_reset_reason_t reason = esp_reset_reason();
+    const char *why = reset_name(reason);
+    // A short press of the Tab5's power button resets the chip with a core-watchdog code (0x7), so the plain
+    // ESP_RST_WDT is no crash on its own. Still counted: the interrupt watchdog (it restarts through the panic
+    // handler with its own reason) and any noted panic. Left out with it: a hang so early in a start that only
+    // the bootloader's 9 s watchdog catches it. The task watchdog only warns in the log and never restarts.
+    if (reason == ESP_RST_WDT && s_panic.magic != PANIC_MAGIC) {
+        ESP_LOGI(TAG, "Started after a watchdog reset, as the power button gives; not logged as a crash.");
+        why = NULL;
+    }
     if (why) {
         const esp_app_desc_t *app = esp_app_get_description();
         char sha[9];
