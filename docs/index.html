@@ -536,7 +536,7 @@ const F=[
 ];
 $('#featGrid').innerHTML=F.map(f=>`<div><b>${f[0]}</b><span>${f[1]}</span><br><em class="${f[3]?'plan':''}">${f[3]?'Planned · ':'Done · '}${f[2]}</em></div>`).join('');
 
-const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through stockfish.online',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, crash reports, signed OTA updates; release 0.6.2',1]];
+const R=[['M0','Bring-up','Dev container, display and touch, Wi-Fi via the C6, HTTPS to lichess, simulator, CI, JTAG debugging',1],['M1','Offline board','Touch board, local rules, hot-seat play, undo, PGN saving',1],['M2','Engine','Play Stockfish through stockfish.online',1],['M3','Lichess vs AI','Token from a browser, AI challenges, live game stream, clocks, resign and draw',1],['M4','Online play','Seeks, challenges, offers, claim win, reconnect and resume',1],['M5','Lichess extras','Puzzles, TV, cloud-eval hints, eval bar, game review, Wi-Fi settings',1],['M6','Polish','Sounds, themes, battery and sleep, crash reports, signed OTA updates',1]];
 $('#roadmapList').innerHTML=R.map(r=>`<div class="rm"><b>${r[0]}</b><strong>${r[1]}</strong><span>${r[2]}</span><i class="${r[3]?'':'next'}">${r[3]?'Done':'Next'}</i></div>`).join('');
 
 const L=[
