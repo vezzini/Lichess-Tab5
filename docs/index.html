@@ -72,7 +72,7 @@ nav .btn{min-height:40px;padding:0 14px}
       <p class="lead">TabChess is a free, open-source, native chess client for the M5Stack Tab5. Play lichess's AI, real opponents and puzzles, watch Lichess TV, and play Stockfish or a friend offline, all from a device that does nothing but chess.</p>
       <div class="cta">
         <a class="btn pri" href="#install">Install it</a>
-        <a class="btn" href="https://github.com/vezzini/TabChess/releases/tag/v0.7.0">Download 0.7.0</a>
+        <a class="btn" href="https://github.com/vezzini/TabChess/releases/tag/v0.7.1">Download 0.7.1</a>
         <a class="btn gh-link" href="https://github.com/vezzini/TabChess">View on GitHub</a>
         <button class="btn don donate-open" type="button">♥ Donate</button>
       </div>
@@ -151,7 +151,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="features">
   <div class="wrap">
     <h2>What it does today</h2>
-    <p>All six milestones, M0 to M6, are done and tested on a Tab5 (board v3). The current release is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.0">0.7.0</a>: flash it over USB (step 4), or update over the air from the menu.</p>
+    <p>All six milestones, M0 to M6, are done and tested on a Tab5 (board v3). The current release is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.1">0.7.1</a>: flash it over USB (step 4), or update over the air from the menu.</p>
     <div class="feat" id="featGrid"></div>
   </div>
 </section>
@@ -218,7 +218,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="install">
   <div class="wrap">
     <h2>Installation, step by step</h2>
-    <p>The easiest way is to flash a signed release once over USB (the current one is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.0">0.7.0</a>): after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
+    <p>The easiest way is to flash a signed release once over USB (the current one is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.1">0.7.1</a>): after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
     <div class="pick">
       <a href="#s-ci"><b>Flash a release</b><span>Any OS with Python, no toolchain; updates over Wi-Fi afterwards. Steps 1, 4, 6, 7, 8.</span></a>
       <a href="#s-build"><b>Build and flash</b><span>Linux, or Windows with WSL. Steps 1, 2, 3, 6, 7.</span></a>
@@ -286,7 +286,7 @@ usbipd attach --wsl --busid 2-3   # after each plug-in</code></pre></div>
   0x8000  partition-table.bin \
   0xf000  ota_data_initial.bin \
   0x20000 lichess_tab5.bin</code></pre></div>
-        <p>On Linux or macOS with the <a href="https://cli.github.com/">GitHub CLI</a>, a clone of the repository does all of this in one go: <code>tools/flash_release.sh</code> (the latest release) or <code>tools/flash_release.sh v0.7.0</code>.</p>
+        <p>On Linux or macOS with the <a href="https://cli.github.com/">GitHub CLI</a>, a clone of the repository does all of this in one go: <code>tools/flash_release.sh</code> (the latest release) or <code>tools/flash_release.sh v0.7.1</code>.</p>
         <p class="tip">Flashing keeps your Wi-Fi network, lichess token and saved games. The release's <code>flash_args</code> file lists the exact offsets; if they ever differ from the command above, use those. esptool resets the Tab5 into download mode over USB-Serial/JTAG. If it can't connect, try another cable or port, then see M5Stack's Tab5 documentation for entering download mode by hand. The <i>firmware</i> artifact of a green <a class="act-link" href="https://github.com/vezzini/TabChess/actions">CI run</a> flashes the same way, but like your own builds it is not signed and takes no updates.</p>
       </div>
 
