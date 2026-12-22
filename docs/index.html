@@ -73,6 +73,7 @@ nav .btn{min-height:40px;padding:0 14px}
       <div class="cta">
         <a class="btn pri" href="#install">Install it</a>
         <a class="btn" href="https://github.com/vezzini/TabChess/releases/tag/v0.7.1">Download 0.7.1</a>
+        <a class="btn" href="#s-ci">Get it in M5Burner</a>
         <a class="btn gh-link" href="https://github.com/vezzini/TabChess">View on GitHub</a>
         <button class="btn don donate-open" type="button">♥ Donate</button>
       </div>
@@ -207,7 +208,7 @@ nav .btn{min-height:40px;padding:0 14px}
 .warn{border-left-color:#c8453b;background:light-dark(#fbecea,#3a1d1a)}
 .os{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:12px 0}
 .os div{border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:14.5px}
-.pick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 26px}
+.pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:0 0 26px}
 .pick a{display:block;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:16px;text-decoration:none;color:var(--ink)}
 .pick a b{display:block;font-size:17px}.pick a span{font-size:14.5px;color:var(--soft)}
 .inline{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}.inline img{width:min(100%,460px);height:auto;aspect-ratio:16/9;border-radius:8px;border:4px solid #2b2b2e}
@@ -218,9 +219,10 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="install">
   <div class="wrap">
     <h2>Installation, step by step</h2>
-    <p>The easiest way is to flash a signed release once over USB (the current one is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.1">0.7.1</a>): after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
+    <p>The easiest way is <b>M5Burner</b>: search for TabChess and burn it, with no Python or toolchain. Or flash a signed release once over USB (the current one is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.1">0.7.1</a>): after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
     <div class="pick">
-      <a href="#s-ci"><b>Flash a release</b><span>Any OS with Python, no toolchain; updates over Wi-Fi afterwards. Steps 1, 4, 6, 7, 8.</span></a>
+      <a href="#s-ci"><b>M5Burner</b><span>Windows, macOS or Linux, no Python or toolchain; updates over Wi-Fi afterwards. Steps 1, 4, 6, 7, 8.</span></a>
+      <a href="#s-ci"><b>Flash a release by hand</b><span>Any OS with Python, no toolchain; updates over Wi-Fi afterwards. Steps 1, 4, 6, 7, 8.</span></a>
       <a href="#s-build"><b>Build and flash</b><span>Linux, or Windows with WSL. Steps 1, 2, 3, 6, 7.</span></a>
       <a href="#s-sim"><b>Just try it</b><span>Desktop simulator, no Tab5 needed. Steps 2, 9.</span></a>
     </div>
@@ -267,6 +269,7 @@ usbipd attach --wsl --busid 2-3   # after each plug-in</code></pre></div>
 
       <div class="step" id="s-ci">
         <h3>Or flash a release without a toolchain</h3>
+        <p><b>Easiest: M5Burner.</b> Open <a href="https://docs.m5stack.com/en/uiflow/m5burner/intro">M5Burner</a>, find <b>TabChess</b> in the Tab5 list and burn it. Leave the option to erase the whole flash off, or your Wi-Fi and lichess token are lost. Or do it by hand:</p>
         <ol>
           <li>Open the repository's <a href="https://github.com/vezzini/TabChess/releases/latest">latest release</a> and download <code>bootloader.bin</code>, <code>partition-table.bin</code>, <code>ota_data_initial.bin</code> and <code>lichess_tab5.bin</code> into one folder.</li>
           <li>Install esptool: <code>python -m pip install --upgrade esptool</code></li>
