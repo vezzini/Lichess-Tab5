@@ -193,7 +193,9 @@ instead; that is the Tab5's power circuit, not the app.
 
 ## Done (M6): polish and hardening
 
-Finished with release 0.6.2 (2026-12-21), tested on the Tab5.
+Finished with release 0.6.2 (2026-12-21), tested on the Tab5. Release 0.7.0
+(2026-12-22) stops the false "watchdog" crash reports after a press of the
+power button; it was tested on the Tab5, installed over the air.
 
 No secure boot, flash or NVS encryption (decided 2026-12-21).
 

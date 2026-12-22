@@ -83,7 +83,7 @@ The BSP covers both panel/touch variants (ILI9881C + GT911 and ST7123). `sdkconf
 
 ## Status
 
-All six milestones (M0 to M6) are done and tested on a Tab5; the finished release is [0.6.2](https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.6.2). Flash it once with `tools/flash_release.sh` (see [docs/releasing.md](docs/releasing.md)); later releases install from the menu.
+All six milestones (M0 to M6) are done and tested on a Tab5. M6 finished with release 0.6.2; the current release is [0.7.0](https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.7.0), which no longer reports a crash after a press of the power button. Flash it once with `tools/flash_release.sh` (see [docs/releasing.md](docs/releasing.md)); later releases install from the menu.
 
 ### M0 bring-up
 

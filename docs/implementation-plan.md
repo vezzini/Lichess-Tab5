@@ -215,7 +215,7 @@ Task layout (FreeRTOS):
 | M5 | Lichess extras | Puzzles, TV, cloud-eval hints, eval bar, game review | 2 w |
 | M6 | Polish & hardening | Sounds, themes, battery/sleep, OTA updates, crash logging (no secure boot, flash or NVS encryption) | 1–2 w |
 
-Status (2026-12-21): all six milestones are done and tested on a Tab5. M6 finished with release 0.6.2, the first release installed over the air from signed GitHub releases.
+Status (2026-12-21): all six milestones are done and tested on a Tab5. M6 finished with release 0.6.2, the first release installed over the air from signed GitHub releases. Release 0.7.0 (2026-12-22) stops false crash reports after a press of the power button.
 
 ## 9. Risks and mitigations
 
