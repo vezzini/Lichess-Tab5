@@ -14,20 +14,20 @@ static int g_failures;
 
 /* A release as GitHub's API gives it, cut down. */
 #define RELEASE(tag, extra, assets) \
-    "{\"url\":\"https://api.github.com/repos/vezzini/Lichess-Tab5/releases/1\",\"tag_name\":\"" tag "\"," \
-    "\"name\":\"Lichess-Tab5 " tag "\"," extra "," \
+    "{\"url\":\"https://api.github.com/repos/vezzini/TabChess/releases/1\",\"tag_name\":\"" tag "\"," \
+    "\"name\":\"TabChess " tag "\"," extra "," \
     "\"body\":\"Faster hints.\\nA new board.\",\"assets\":[" assets "]}"
 #define NORMAL "\"draft\":false,\"prerelease\":false"
 #define ASSET(name) \
     "{\"name\":\"" name "\",\"size\":2380864,\"content_type\":\"application/octet-stream\"," \
-    "\"browser_download_url\":\"https://github.com/vezzini/Lichess-Tab5/releases/download/v0.7.0/" name "\"}"
+    "\"browser_download_url\":\"https://github.com/vezzini/TabChess/releases/download/v0.7.0/" name "\"}"
 
 static void test_parse(void)
 {
     update_release_t r;
     CHECK(update_parse_release(RELEASE("v0.7.0", NORMAL, ASSET("notes.txt") "," ASSET("lichess_tab5.bin")), &r));
     CHECK(strcmp(r.version, "0.7.0") == 0);
-    CHECK(strcmp(r.url, "https://github.com/vezzini/Lichess-Tab5/releases/download/v0.7.0/lichess_tab5.bin") == 0);
+    CHECK(strcmp(r.url, "https://github.com/vezzini/TabChess/releases/download/v0.7.0/lichess_tab5.bin") == 0);
     CHECK(r.size == 2380864);
     CHECK(strcmp(r.notes, "Faster hints.\nA new board.") == 0);
 
@@ -71,7 +71,7 @@ static void test_check_and_install(void)
     fake_http_reply_for("/releases/latest", 200, RELEASE("v0.7.0", NORMAL, ASSET("lichess_tab5.bin")));
     CHECK(update_check());
     CHECK(wait_done() == UPDATE_AVAILABLE);
-    CHECK(fake_http_find("api.github.com/repos/vezzini/Lichess-Tab5/releases/latest") != NULL);
+    CHECK(fake_http_find("api.github.com/repos/vezzini/TabChess/releases/latest") != NULL);
     update_status(&st);
     CHECK(strcmp(st.release.version, "0.7.0") == 0);
 

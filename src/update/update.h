@@ -18,7 +18,7 @@ extern "C" {
 #include "sdkconfig.h"
 #define UPDATE_REPO CONFIG_TAB5_UPDATE_REPO
 #else
-#define UPDATE_REPO "vezzini/Lichess-Tab5"
+#define UPDATE_REPO "vezzini/TabChess"
 #endif
 #define UPDATE_RELEASE_URL "https://api.github.com/repos/" UPDATE_REPO "/releases/latest"
 #define UPDATE_ASSET "lichess_tab5.bin"

@@ -3361,7 +3361,7 @@ void app_ui_create(const char *platform_name)
     lv_obj_t *title = lv_label_create(header);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_48, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(PANEL_TEXT), 0);
-    lv_label_set_text(title, "Lichess-Tab5");
+    lv_label_set_text(title, "TabChess");
     s_ui.title = title;
     lv_obj_t *spacer = plain_obj(header);              /* pushes the battery to the right */
     lv_obj_set_height(spacer, 1);

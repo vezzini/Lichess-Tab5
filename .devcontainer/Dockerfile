@@ -1,4 +1,4 @@
-# Pinned toolchain for Lichess-Tab5.
+# Pinned toolchain for TabChess.
 # IDF v5.5.7: Tab5 BSP needs >=5.4; esp_lvgl_port 2.x needs >=5.5.5 (DSI on_frame_buf_complete).
 ARG IDF_VERSION=v5.5.7
 FROM espressif/idf:${IDF_VERSION}

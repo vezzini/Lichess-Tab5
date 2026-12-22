@@ -60,7 +60,7 @@ bool game_store_save(const cc_game_t *g, const cc_pgn_tags_t *tags_in, char name
     pgn_date(date, sizeof(date));
     cc_pgn_tags_t tags = { 0 };
     if (tags_in) tags = *tags_in;
-    if (!tags.site) tags.site = "Lichess-Tab5";
+    if (!tags.site) tags.site = "TabChess";
     if (!tags.date) tags.date = date;
     size_t need = cc_export_pgn(g, &tags, NULL, 0) + 1;
     char *pgn = malloc(need);

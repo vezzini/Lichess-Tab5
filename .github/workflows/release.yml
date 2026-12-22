@@ -45,6 +45,6 @@ jobs:
           b=firmware/build
           cp $b/bootloader/bootloader.bin $b/partition_table/partition-table.bin $b/ota_data_initial.bin \
              $b/flash_args $b/lichess_tab5.bin .
-          gh release create "$GITHUB_REF_NAME" --draft --title "Lichess-Tab5 $GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" --draft --title "TabChess $GITHUB_REF_NAME" \
             --notes "Not signed yet: tools/sign_release.sh $GITHUB_REF_NAME signs and publishes it." \
             lichess_tab5.bin bootloader.bin partition-table.bin ota_data_initial.bin flash_args

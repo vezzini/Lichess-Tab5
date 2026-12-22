@@ -115,12 +115,12 @@ static void html_escape(const char *in, char *out, size_t len)
 /* The token form with both scopes ticked. It needs a login: a logged-out
  * browser is sent to sign up, so the login link brings it back here after. */
 #define CREATE_URL "https://lichess.org/account/oauth/token/create?scopes[]=board:play&amp;" \
-                   "scopes[]=challenge:write&amp;description=Lichess-Tab5"
+                   "scopes[]=challenge:write&amp;description=TabChess"
 #define LOGIN_URL  "https://lichess.org/login?referrer=%2Faccount%2Foauth%2Ftoken%2Fcreate%3F" \
-                   "scopes%5B%5D%3Dboard%3Aplay%26scopes%5B%5D%3Dchallenge%3Awrite%26description%3DLichess-Tab5"
+                   "scopes%5B%5D%3Dboard%3Aplay%26scopes%5B%5D%3Dchallenge%3Awrite%26description%3DTabChess"
 /* The same address as text (no &amp;), to copy into the address bar. */
 #define CREATE_TEXT "https://lichess.org/account/oauth/token/create?scopes[]=board:play&" \
-                    "scopes[]=challenge:write&description=Lichess-Tab5"
+                    "scopes[]=challenge:write&description=TabChess"
 
 /* `code`: the code from the QR link, put in the form for the user ("" none). */
 static int page(char *out, size_t len, int status, const char *notice, bool error, bool form, const char *code)
@@ -136,14 +136,14 @@ static int page(char *out, size_t len, int status, const char *notice, bool erro
     snprintf(out, len,
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        "<title>Lichess-Tab5 setup</title><style>"
+        "<title>TabChess setup</title><style>"
         "body{font-family:sans-serif;background:#161512;color:#bababa;max-width:34em;margin:2em auto;padding:0 1em}"
         "h1{font-weight:normal}a{color:#629924}label{display:block;margin-top:1em}"
         "input{width:100%%;box-sizing:border-box;padding:.6em;font-size:1em;background:#262421;color:#ddd;"
         "border:1px solid #444;border-radius:4px}"
         "button{margin-top:1.2em;padding:.7em 1.6em;font-size:1em;background:#629924;color:#fff;border:0;border-radius:4px}"
         ".note{padding:.8em;border-radius:4px;background:#262421}.err{color:#e66}.ok{color:#8c4}"
-        "</style></head><body><h1>Lichess-Tab5: lichess token</h1>"
+        "</style></head><body><h1>TabChess: lichess token</h1>"
         "%s%s%s%s%s"
         "%s%s%s"
         "</body></html>",

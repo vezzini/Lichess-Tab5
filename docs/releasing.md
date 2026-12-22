@@ -36,7 +36,7 @@ On the computer the YubiKey is plugged into, with
 
    ```sh
    ykman piv keys generate --algorithm ECCP256 --pin-policy ALWAYS --touch-policy ALWAYS 9c release_key.pem
-   ykman piv certificates generate --subject "CN=Lichess-Tab5 release" 9c release_key.pem
+   ykman piv certificates generate --subject "CN=TabChess release" 9c release_key.pem
    ```
 
    (The certificate is only there so the PKCS#11 module shows the key.)
@@ -61,16 +61,16 @@ flash a release signed with it over USB once.
 
    Type the PIV PIN, touch the key. The script checks the signature against
    `firmware/release_key.pem`, uploads the signed file and publishes the
-   release. It also makes `lichess_tab5_full.bin` (see below), checks that
+   release. It also makes `tabchess_full.bin` (see below), checks that
    the signed app is intact in it, and uploads it too.
 4. Edit the release's notes on GitHub: the Tab5 shows them before it
    installs.
 
 ## The single-file image (M5Burner, web flashers)
 
-Each release has `lichess_tab5_full.bin`: the bootloader, partition table,
+Each release has `tabchess_full.bin`: the bootloader, partition table,
 OTA data and the signed app in one file, to be written at offset 0
-(`esptool.py --chip esp32p4 write_flash 0x0 lichess_tab5_full.bin`). It is
+(`esptool.py --chip esp32p4 write_flash 0x0 tabchess_full.bin`). It is
 made by `tools/sign_release.sh` after signing, so it holds the signed app
 and a Tab5 flashed with it takes later releases from the menu. It does not
 write NVS or the storage partition, so Wi-Fi, the token and saved games stay
@@ -78,10 +78,22 @@ unless the flashing tool erases the whole flash first.
 
 Use it for:
 
-- **M5Burner**: upload it as the firmware file of the Lichess-Tab5 entry for
+- **M5Burner**: upload it as the firmware file of the TabChess entry for
   each release, with the same version as `firmware/version.txt`.
 - **A web flasher** (ESP Web Tools): point its manifest at the file, at
   offset 0.
+
+## The rename to TabChess
+
+The repository was renamed from `Lichess-Tab5` to `TabChess` after 0.7.0.
+The 0.7.0 firmware asks `api.github.com/repos/vezzini/Lichess-Tab5/...`,
+which GitHub answers with a 301 redirect, and its HTTP client does not
+follow it: "Updates" shows an error (tested on a Tab5). So a Tab5 running
+0.7.0 cannot see any later release. Flash the first release after the
+rename over USB once (`tools/flash_release.sh`, or `tabchess_full.bin`); it
+asks `vezzini/TabChess` directly and takes later releases from the menu.
+The OTA asset stays `lichess_tab5.bin` and the app's project name stays
+`lichess_tab5`: the Tab5 refuses a file with another project name.
 
 ## A fork
 

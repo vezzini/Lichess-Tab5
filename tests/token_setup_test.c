@@ -80,7 +80,7 @@ static void test_page(void)
     CHECK(page_has("<form method=\"post\" action=\"/token\""));
     CHECK(page_has("scopes[]=board:play&amp;scopes[]=challenge:write"));
     CHECK(page_has("https://lichess.org/login?referrer=%2Faccount%2Foauth%2Ftoken%2Fcreate%3Fscopes%5B%5D%3D"
-                   "board%3Aplay%26scopes%5B%5D%3Dchallenge%3Awrite%26description%3DLichess-Tab5\""));
+                   "board%3Aplay%26scopes%5B%5D%3Dchallenge%3Awrite%26description%3DTabChess\""));
     char qr[80];
     snprintf(qr, sizeof(qr), "http://localhost:%d/s/%s", PORT, st.code);
     CHECK(strcmp(st.qr_url, qr) == 0);

@@ -303,7 +303,7 @@ static void test_pgn_import(void)
     /* A saved game reads back to the same moves and tags. */
     const char *uci[] = { "e2e4","e7e5","g1f3","b8c6","f1b5","a7a6","b5a4","g8f6","e1g1","f8e7" };
     for (size_t i = 0; i < sizeof(uci) / sizeof(uci[0]); i++) CHECK(cc_move_uci(g, uci[i], NULL, 0));
-    cc_pgn_tags_t tags = { "Casual", "Lichess-Tab5", "2026.12.20", "-", "vezzini", "lichess AI level 3", "1-0" };
+    cc_pgn_tags_t tags = { "Casual", "TabChess", "2026.12.20", "-", "vezzini", "lichess AI level 3", "1-0" };
     char pgn[2048];
     cc_export_pgn(g, &tags, pgn, sizeof(pgn));
     CHECK(cc_import_pgn(back, pgn, &info, err, sizeof(err)));

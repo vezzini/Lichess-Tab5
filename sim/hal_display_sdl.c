@@ -11,7 +11,7 @@ bool hal_display_init(void)
     lv_tick_set_cb(tick_cb);
     lv_display_t *disp = lv_sdl_window_create(1280, 720);
     if (!disp) return false;
-    lv_sdl_window_set_title(disp, "Lichess-Tab5 simulator");
+    lv_sdl_window_set_title(disp, "TabChess simulator");
     lv_sdl_mouse_create();
     lv_sdl_mousewheel_create();
     lv_sdl_keyboard_create();

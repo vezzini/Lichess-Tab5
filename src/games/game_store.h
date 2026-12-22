@@ -11,7 +11,7 @@ extern "C" {
 #define GAME_STORE_NAME_MAX 32
 
 /** Write `g` as PGN with `tags` (Event, White, Black, ...; NULL fields get
- *  defaults: Site "Lichess-Tab5", today's date once the clock is set, "?"
+ *  defaults: Site "TabChess", today's date once the clock is set, "?"
  *  for the rest). If `name` is empty, the next free game-NNNN.pgn is
  *  chosen and written into `name`; otherwise that file is replaced (a game
  *  that went on after an undo keeps its file). The file is written to a

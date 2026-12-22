@@ -45,7 +45,7 @@ bool hal_ota_install(const char *url, hal_ota_progress_cb progress, void *user, 
     esp_http_client_config_t http = {
         .url = url,
         .crt_bundle_attach = esp_crt_bundle_attach,
-        .user_agent = "Lichess-Tab5",
+        .user_agent = "TabChess",
         .timeout_ms = 30000,
         .keep_alive_enable = true,
         .buffer_size = 4096,
@@ -64,7 +64,7 @@ bool hal_ota_install(const char *url, hal_ota_progress_cb progress, void *user, 
     e = esp_https_ota_get_img_desc(h, &desc);
     if (e != ESP_OK || strcmp(desc.project_name, esp_app_get_description()->project_name) != 0) {
         esp_https_ota_abort(h);
-        snprintf(err, err_len, "the file is not Lichess-Tab5 firmware");
+        snprintf(err, err_len, "the file is not TabChess firmware");
         ESP_LOGE(TAG, "not this app: %s", e == ESP_OK ? desc.project_name : esp_err_to_name(e));
         return false;
     }

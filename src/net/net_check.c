@@ -15,7 +15,7 @@ bool net_check_run(const char *ssid, const char *password, char *summary, size_t
             return false;
         }
     } else if (!hal_wifi_connected()) {
-        snprintf(summary, len, "Wi-Fi: no SSID set (idf.py menuconfig > Lichess-Tab5)");
+        snprintf(summary, len, "Wi-Fi: no SSID set (idf.py menuconfig > TabChess)");
         return false;
     }
 

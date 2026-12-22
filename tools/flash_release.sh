@@ -12,7 +12,7 @@ set -euo pipefail
 
 tag=${1:?usage: tools/flash_release.sh v1.2.3 [port]}
 port=${2:-/dev/ttyACM0}
-repo=${REPO:-vezzini/Lichess-Tab5}
+repo=${REPO:-vezzini/TabChess}
 
 draft=$(gh release view "$tag" -R "$repo" --json isDraft -q .isDraft)
 [ "$draft" = false ] || { echo "$tag is still a draft: sign it first (tools/sign_release.sh)"; exit 1; }

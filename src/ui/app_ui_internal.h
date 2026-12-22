@@ -11,7 +11,7 @@
 typedef struct {
     cc_game_t *game;
     board_view_t *board;
-    lv_obj_t *title;         /* "Lichess-Tab5" */
+    lv_obj_t *title;         /* "TabChess" */
     lv_obj_t *menu_button;   /* top right: the menu */
     lv_obj_t *status;        /* game status label */
     lv_obj_t *moves;         /* move list: one row per full move */

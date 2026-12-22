@@ -13,7 +13,7 @@ Saved games as PGN files, shared by the firmware and the simulator.
     and formatted the first time;
   - in the simulator, `$TAB5_DATA_DIR`, otherwise `~/.tab5chess`.
 - PGN tags come from the caller (Event, White, Black, Round). Site
-  defaults to "Lichess-Tab5".
+  defaults to "TabChess".
   - The Date tag stays `????.??.??` until the clock is set; the firmware
     has no SNTP yet.
 

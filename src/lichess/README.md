@@ -8,7 +8,7 @@ and fetched by `sim/CMakeLists.txt` for the simulator.
 
 - `lichess_set_token`: the personal API token. It needs the scopes
   `board:play` and `challenge:write`; you can create one at
-  https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:write&description=Lichess-Tab5
+  https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:write&description=TabChess
   - From a browser (M3 step 6, `src/setup/token_setup.c`): open the menu
     (top right) → "lichess account". The box shows
     an address (http://<the Tab5's IP>/; http://localhost:8080/ in the
@@ -22,7 +22,7 @@ and fetched by `sim/CMakeLists.txt` for the simulator.
     the simulator) and signs in. The page runs only while the box is open,
     and it locks after 5 wrong codes. It is plain HTTP, so the token crosses
     the local network unencrypted. Sign out in the same box.
-  - At build time, as a fallback: menuconfig → Lichess-Tab5 → lichess API
+  - At build time, as a fallback: menuconfig → TabChess → lichess API
     token, kept in the git-ignored `firmware/sdkconfig`. A token saved from
     the browser comes first. Either way the token is stored in plain text
     (NVS, not encrypted).

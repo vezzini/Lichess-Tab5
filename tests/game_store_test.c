@@ -48,7 +48,7 @@ int main(void)
     CHECK(game_store_save(g, &tags, a));
     CHECK(strcmp(a, "game-0001.pgn") == 0);
     const char *pgn = read_game(a);
-    static const char head[] = "[Event \"Hot-seat game\"]\n[Site \"Lichess-Tab5\"]\n[Date \"";
+    static const char head[] = "[Event \"Hot-seat game\"]\n[Site \"TabChess\"]\n[Date \"";
     CHECK(strncmp(pgn, head, sizeof(head) - 1) == 0);
     CHECK(strstr(pgn, "[Round \"-\"]\n[White \"White\"]\n[Black \"Black\"]\n[Result \"0-1\"]\n\n") != NULL);
     CHECK(strstr(pgn, "\n1. f3 e5 2. g4 Qh4# 0-1\n") != NULL);

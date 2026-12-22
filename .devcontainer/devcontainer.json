@@ -1,5 +1,5 @@
 {
-  "name": "Lichess-Tab5",
+  "name": "TabChess",
   "build": { "dockerfile": "Dockerfile" },
   "runArgs": [
     // USB serial (ttyACM, major 166) and raw USB for OpenOCD/JTAG (major 189); survives re-plugging

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sign a draft release's firmware with the release key on the YubiKey, check
 # the signature, upload the signed file in place of the unsigned one, make
-# the single-file image for M5Burner and web flashers (lichess_tab5_full.bin:
+# the single-file image for M5Burner and web flashers (tabchess_full.bin:
 # bootloader, partition table, OTA data and the signed app, to flash at 0x0)
 # and publish the release. The release workflow (.github/workflows/release.yml)
 # makes the draft when a tag "v1.2.3" is pushed.
@@ -17,13 +17,13 @@
 # public half is firmware/release_key.pem. You type the PIV
 # PIN and touch the key once.
 #
-# Settings (environment): REPO (default vezzini/Lichess-Tab5), PKCS11_LIB
+# Settings (environment): REPO (default vezzini/TabChess), PKCS11_LIB
 # (found by itself in the usual places), SLOT (the PKCS#11 slot, default 0),
 # KEY_LABEL (default "Private key for Digital Signature", slot 9c).
 set -euo pipefail
 
 tag=${1:?usage: tools/sign_release.sh v1.2.3}
-repo=${REPO:-vezzini/Lichess-Tab5}
+repo=${REPO:-vezzini/TabChess}
 here=$(cd "$(dirname "$0")/.." && pwd)
 pub="$here/firmware/release_key.pem"
 key_label=${KEY_LABEL:-Private key for Digital Signature}
@@ -70,13 +70,13 @@ mv "$tmp/signed.bin" "$tmp/lichess_tab5.bin"
 # storage partition, so flashing it keeps the settings unless the tool erases
 # the whole flash first (M5Burner has an option for that: leave it off).
 (cd "$tmp" && sed -E 's#[^ ]*/##' flash_args > args &&
-    esptool.py --chip esp32p4 merge_bin -o lichess_tab5_full.bin @args)
+    esptool.py --chip esp32p4 merge_bin -o tabchess_full.bin @args)
 # The app in the image must be the signed file, byte for byte.
 app_off=$(awk '$2 ~ /(^|\/)lichess_tab5\.bin$/ {print $1}' "$tmp/flash_args")
 size=$(stat -c %s "$tmp/lichess_tab5.bin" 2>/dev/null || stat -f %z "$tmp/lichess_tab5.bin")
-cmp -s <(tail -c +$((app_off + 1)) "$tmp/lichess_tab5_full.bin" | head -c "$size") "$tmp/lichess_tab5.bin" \
-    || { echo "the signed app is not intact in lichess_tab5_full.bin: nothing uploaded"; exit 1; }
+cmp -s <(tail -c +$((app_off + 1)) "$tmp/tabchess_full.bin" | head -c "$size") "$tmp/lichess_tab5.bin" \
+    || { echo "the signed app is not intact in tabchess_full.bin: nothing uploaded"; exit 1; }
 
-gh release upload "$tag" -R "$repo" --clobber "$tmp/lichess_tab5.bin" "$tmp/lichess_tab5_full.bin"
+gh release upload "$tag" -R "$repo" --clobber "$tmp/lichess_tab5.bin" "$tmp/tabchess_full.bin"
 gh release edit "$tag" -R "$repo" --draft=false --notes "Signed with the release key."
 echo "$tag is signed and published. Edit its notes on GitHub: the Tab5 shows them."

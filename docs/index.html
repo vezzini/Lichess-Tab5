@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lichess-Tab5</title>
-<meta name="claude:search" content="Project website for Lichess-Tab5, an open-source native lichess-style chess client for the M5Stack Tab5 handheld (ESP32-P4). Visitors see real screenshots of the app, read how it works, follow step-by-step build and flashing instructions, review licenses and can donate. Warm chessboard colours with a tablet showing a live game, like a GitHub Pages project landing page.">
+<title>TabChess</title>
+<meta name="claude:search" content="Project website for TabChess, an open-source native lichess-style chess client for the M5Stack Tab5 handheld (ESP32-P4). Visitors see real screenshots of the app, read how it works, follow step-by-step build and flashing instructions, review licenses and can donate. Warm chessboard colours with a tablet showing a live game, like a GitHub Pages project landing page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800&family=Noto+Sans:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -48,7 +48,7 @@ nav .btn{min-height:40px;padding:0 14px}
 </style>
 <nav aria-label="Main">
   <div class="wrap">
-    <a class="brand" href="#top"><svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><use href="#logo"/></svg>Lichess-Tab5</a>
+    <a class="brand" href="#top"><svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><use href="#logo"/></svg>TabChess</a>
     <div class="links"><a href="#idea">Idea</a><a href="#hardware">Hardware</a><a href="#features">Features</a><a href="#screens">Screens</a><a href="#install">Install</a><a href="#licenses">Licenses</a></div>
     <button class="btn don donate-open" type="button">♥ Donate</button>
   </div>
@@ -67,18 +67,18 @@ nav .btn{min-height:40px;padding:0 14px}
 <header id="top">
   <div class="wrap hero">
     <div>
-      <svg width="76" height="76" viewBox="0 0 64 64" role="img" aria-label="Lichess-Tab5 logo"><use href="#logo"/></svg>
+      <svg width="76" height="76" viewBox="0 0 64 64" role="img" aria-label="TabChess logo"><use href="#logo"/></svg>
       <h1>Lichess on a 5-inch touch board, no phone, no PC</h1>
-      <p class="lead">Lichess-Tab5 is a free, open-source, native chess client for the M5Stack Tab5. Play lichess's AI, real opponents and puzzles, watch Lichess TV, and play Stockfish or a friend offline, all from a device that does nothing but chess.</p>
+      <p class="lead">TabChess is a free, open-source, native chess client for the M5Stack Tab5. Play lichess's AI, real opponents and puzzles, watch Lichess TV, and play Stockfish or a friend offline, all from a device that does nothing but chess.</p>
       <div class="cta">
         <a class="btn pri" href="#install">Install it</a>
-        <a class="btn" href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.7.0">Download 0.7.0</a>
-        <a class="btn gh-link" href="https://github.com/vezzini/Lichess-Tab5">View on GitHub</a>
+        <a class="btn" href="https://github.com/vezzini/TabChess/releases/tag/v0.7.0">Download 0.7.0</a>
+        <a class="btn gh-link" href="https://github.com/vezzini/TabChess">View on GitHub</a>
         <button class="btn don donate-open" type="button">♥ Donate</button>
       </div>
       <small>Community project, not affiliated with or endorsed by lichess.org. Free under the MIT licence.</small>
     </div>
-    <div class="tab5"><img src="shots/hero-tab5.webp" width="1622" height="1078" alt="A white M5Stack Tab5 running Lichess-Tab5 in a game against the lichess AI, level 3: board on the left, clocks 4:57 and 4:58, move list and Resign and Draw buttons on the right"></div>
+    <div class="tab5"><img src="shots/hero-tab5.webp" width="1622" height="1078" alt="A white M5Stack Tab5 running TabChess in a game against the lichess AI, level 3: board on the left, clocks 4:57 and 4:58, move list and Resign and Draw buttons on the right"></div>
   </div>
 </header>
 
@@ -94,7 +94,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="idea">
   <div class="wrap">
     <h2>One device, one purpose: chess</h2>
-    <p>Lichess is a Scala server with a browser front end, so it can't run on a microcontroller. Lichess-Tab5 is a native client instead. The ESP32-P4 draws the board with LVGL, checks every move itself and talks to the official Lichess API. Lichess's servers keep the clocks, run Stockfish and save every game to your account.</p>
+    <p>Lichess is a Scala server with a browser front end, so it can't run on a microcontroller. TabChess is a native client instead. The ESP32-P4 draws the board with LVGL, checks every move itself and talks to the official Lichess API. Lichess's servers keep the clocks, run Stockfish and save every game to your account.</p>
     <div class="idea">
       <div><h3>Instant and local</h3><p>Legal moves, check, mate and draws are worked out on the device with chess-library. An illegal drop snaps back at once, with no network round trip.</p></div>
       <div><h3>No engine on the device</h3><p>Stockfish never runs on the Tab5. Online it's lichess's own AI and cloud eval; offline from lichess the free stockfish.online service plays the computer side.</p></div>
@@ -123,8 +123,8 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="hardware">
   <div class="wrap hwtop">
     <figure class="hwpic">
-      <img src="shots/tab5-hardware.webp" width="1755" height="1707" alt="The white M5Stack Tab5 with its black glass front, showing Lichess-Tab5 in a game against the lichess AI; USB-A, USB-C and headset ports on the side" loading="lazy">
-      <figcaption>Tab5 product photo © M5Stack, with a real Lichess-Tab5 screenshot placed on the display.</figcaption>
+      <img src="shots/tab5-hardware.webp" width="1755" height="1707" alt="The white M5Stack Tab5 with its black glass front, showing TabChess in a game against the lichess AI; USB-A, USB-C and headset ports on the side" loading="lazy">
+      <figcaption>Tab5 product photo © M5Stack, with a real TabChess screenshot placed on the display.</figcaption>
     </figure>
     <div>
       <h2>The hardware: M5Stack Tab5</h2>
@@ -151,7 +151,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="features">
   <div class="wrap">
     <h2>What it does today</h2>
-    <p>All six milestones, M0 to M6, are done and tested on a Tab5 (board v3). The current release is <a href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.7.0">0.7.0</a>: flash it over USB (step 4), or update over the air from the menu.</p>
+    <p>All six milestones, M0 to M6, are done and tested on a Tab5 (board v3). The current release is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.0">0.7.0</a>: flash it over USB (step 4), or update over the air from the menu.</p>
     <div class="feat" id="featGrid"></div>
   </div>
 </section>
@@ -218,7 +218,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="install">
   <div class="wrap">
     <h2>Installation, step by step</h2>
-    <p>The easiest way is to flash a signed release once over USB (the current one is <a href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.7.0">0.7.0</a>): after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
+    <p>The easiest way is to flash a signed release once over USB (the current one is <a href="https://github.com/vezzini/TabChess/releases/tag/v0.7.0">0.7.0</a>): after that the Tab5 updates itself over Wi-Fi from the menu. You can also build the firmware yourself (the dev container makes that one command). Pick your route:</p>
     <div class="pick">
       <a href="#s-ci"><b>Flash a release</b><span>Any OS with Python, no toolchain; updates over Wi-Fi afterwards. Steps 1, 4, 6, 7, 8.</span></a>
       <a href="#s-build"><b>Build and flash</b><span>Linux, or Windows with WSL. Steps 1, 2, 3, 6, 7.</span></a>
@@ -241,8 +241,8 @@ nav .btn{min-height:40px;padding:0 14px}
       <div class="step" id="s-container">
         <h3>Get the code and open the dev container</h3>
         <p>The container pins the whole toolchain: ESP-IDF v5.5.7, LVGL 9.2.2, the Tab5 BSP and SDL2/libcurl for the simulator. Every build is the same as CI's.</p>
-        <div class="cb"><pre><code>git clone https://github.com/vezzini/Lichess-Tab5.git
-cd Lichess-Tab5
+        <div class="cb"><pre><code>git clone https://github.com/vezzini/TabChess.git
+cd TabChess
 code .          # then run "Dev Containers: Reopen in Container"</code></pre></div>
         <p><b>Linux host, one time:</b> plug in the Tab5, check that <code>lsusb</code> shows <code>303a:1001</code> (Espressif USB-Serial/JTAG), then install the udev rule from the repo. It gives the Tab5 a stable name, <code>/dev/tab5</code>, which the container can reach:</p>
         <div class="cb"><pre><code>sudo cp tools/udev/99-tab5.rules /etc/udev/rules.d/
@@ -261,14 +261,14 @@ idf.py -C firmware -p /dev/tab5 flash monitor   # Ctrl+] leaves the monitor</cod
         <div class="cb"><pre><code>usbipd list                       # find the BUSID of 303a:1001
 usbipd bind --busid 2-3           # once, in an administrator terminal
 usbipd attach --wsl --busid 2-3   # after each plug-in</code></pre></div>
-        <p class="tip">Optional: set Wi-Fi and a lichess token at build time with <code>idf.py -C firmware menuconfig</code> → <i>Lichess-Tab5</i>. They go into <code>firmware/sdkconfig</code>, which git ignores, and <code>set-target</code> recreates that file. Most people set both on the device instead (steps 6 and 7).</p>
+        <p class="tip">Optional: set Wi-Fi and a lichess token at build time with <code>idf.py -C firmware menuconfig</code> → <i>TabChess</i>. They go into <code>firmware/sdkconfig</code>, which git ignores, and <code>set-target</code> recreates that file. Most people set both on the device instead (steps 6 and 7).</p>
         <p class="tip">Your own builds are not signed, so they don't take updates over Wi-Fi: <b>Updates</b> says "this firmware is not a signed release". Flash a release (step 4) when you want the Tab5 to update itself again.</p>
       </div>
 
       <div class="step" id="s-ci">
         <h3>Or flash a release without a toolchain</h3>
         <ol>
-          <li>Open the repository's <a href="https://github.com/vezzini/Lichess-Tab5/releases/latest">latest release</a> and download <code>bootloader.bin</code>, <code>partition-table.bin</code>, <code>ota_data_initial.bin</code> and <code>lichess_tab5.bin</code> into one folder.</li>
+          <li>Open the repository's <a href="https://github.com/vezzini/TabChess/releases/latest">latest release</a> and download <code>bootloader.bin</code>, <code>partition-table.bin</code>, <code>ota_data_initial.bin</code> and <code>lichess_tab5.bin</code> into one folder.</li>
           <li>Install esptool: <code>python -m pip install --upgrade esptool</code></li>
           <li>Find the Tab5's port:</li>
         </ol>
@@ -287,7 +287,7 @@ usbipd attach --wsl --busid 2-3   # after each plug-in</code></pre></div>
   0xf000  ota_data_initial.bin \
   0x20000 lichess_tab5.bin</code></pre></div>
         <p>On Linux or macOS with the <a href="https://cli.github.com/">GitHub CLI</a>, a clone of the repository does all of this in one go: <code>tools/flash_release.sh</code> (the latest release) or <code>tools/flash_release.sh v0.7.0</code>.</p>
-        <p class="tip">Flashing keeps your Wi-Fi network, lichess token and saved games. The release's <code>flash_args</code> file lists the exact offsets; if they ever differ from the command above, use those. esptool resets the Tab5 into download mode over USB-Serial/JTAG. If it can't connect, try another cable or port, then see M5Stack's Tab5 documentation for entering download mode by hand. The <i>firmware</i> artifact of a green <a class="act-link" href="https://github.com/vezzini/Lichess-Tab5/actions">CI run</a> flashes the same way, but like your own builds it is not signed and takes no updates.</p>
+        <p class="tip">Flashing keeps your Wi-Fi network, lichess token and saved games. The release's <code>flash_args</code> file lists the exact offsets; if they ever differ from the command above, use those. esptool resets the Tab5 into download mode over USB-Serial/JTAG. If it can't connect, try another cable or port, then see M5Stack's Tab5 documentation for entering download mode by hand. The <i>firmware</i> artifact of a green <a class="act-link" href="https://github.com/vezzini/TabChess/actions">CI run</a> flashes the same way, but like your own builds it is not signed and takes no updates.</p>
       </div>
 
       <div class="step" id="s-c6">
@@ -296,7 +296,7 @@ usbipd attach --wsl --busid 2-3   # after each plug-in</code></pre></div>
         <div class="cb"><pre><code>tools/c6-ota/fetch_fw.sh                       # downloads M5Stack's C6 image, checks its SHA-256
 idf.py -C tools/c6-ota set-target esp32p4      # first time only
 idf.py -C tools/c6-ota -p /dev/tab5 flash monitor
-idf.py -C firmware -p /dev/tab5 flash monitor  # then put Lichess-Tab5 back</code></pre></div>
+idf.py -C firmware -p /dev/tab5 flash monitor  # then put TabChess back</code></pre></div>
         <p>It takes about a minute and ends with <code>UPGRADE OK</code>. Don't unplug while it says "do not unplug". The C6 keeps its old firmware if the transfer fails.</p>
       </div>
 
@@ -330,7 +330,7 @@ idf.py -C firmware -p /dev/tab5 flash monitor  # then put Lichess-Tab5 back</cod
         </div>
         <p class="tip"><b>Android phone with the Lichess app installed:</b> Android hands lichess.org links to the app instead of the browser, so the link to the token form ends up in the app, where you can't create a token. Before you scan the QR code, turn off automatic links for the app: <i>Settings → Apps → Lichess → Open by default</i> and switch off <i>Open supported links</i> (the wording varies a little between phone makers). Switch it back on once the Tab5 is signed in. Alternatively, long-press the token link on the setup page and open it in Chrome.</p>
         <p>If you'd rather create the token first, this link opens lichess's form with the two permissions the client needs, <code>board:play</code> and <code>challenge:write</code>:</p>
-        <p><a class="btn pri" href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&amp;scopes[]=challenge:write&amp;description=Lichess-Tab5">Create a token on lichess.org</a></p>
+        <p><a class="btn pri" href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&amp;scopes[]=challenge:write&amp;description=TabChess">Create a token on lichess.org</a></p>
         <p>Sign out in the same box, or revoke the token on lichess.org under Preferences → API access tokens.</p>
         <p class="tip warn">Good to know: the setup page only runs while the box is open and locks after 5 wrong codes, but it is plain HTTP, so the token crosses your local network unencrypted. The token and the Wi-Fi password are stored on the Tab5 in plain text (NVS); flash and NVS encryption are deliberately not part of this project. Use it on a network you trust, and revoke the token if you give the device away.</p>
       </div>
@@ -418,7 +418,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 12p
 <section id="licenses">
   <div class="wrap">
     <h2>Free software, all of it</h2>
-    <p>You may use, study, change and share Lichess-Tab5, commercially too, in open or closed projects. The only condition is to keep the copyright notice and the licence text.</p>
+    <p>You may use, study, change and share TabChess, commercially too, in open or closed projects. The only condition is to keep the copyright notice and the licence text.</p>
     <div class="lic">
       <div>Source code and firmware<b>MIT</b><span>The firmware, simulator, tests and tools in the repository (<code>LICENSE</code>), apart from the third-party parts.</span></div>
       <div>Website, docs and logo<b>MIT</b><span>This page, the documentation and the logo are part of the repository and under the same licence.</span></div>
@@ -430,7 +430,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 12p
       <tbody id="licTable"></tbody>
     </table>
     <h3 style="margin-top:36px">Names and trademarks</h3>
-    <p>"lichess" is the name of the lichess.org project. Lichess-Tab5 is an independent client that uses the public <a href="https://lichess.org/api">Lichess API</a>; it is not made, endorsed or supported by lichess.org, and no lichess code is included. The board colours and layout are inspired by lichess.org. M5Stack and Tab5 are names of M5Stack Technology Co., Ltd.; ESP32 is a name of Espressif Systems.</p>
+    <p>"lichess" is the name of the lichess.org project. TabChess is an independent client that uses the public <a href="https://lichess.org/api">Lichess API</a>; it is not made, endorsed or supported by lichess.org, and no lichess code is included. The board colours and layout are inspired by lichess.org. M5Stack and Tab5 are names of M5Stack Technology Co., Ltd.; ESP32 is a name of Espressif Systems.</p>
   </div>
 </section>
 
@@ -446,7 +446,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 12p
   <div class="wrap ag">
     <div>
       <h2>Built entirely with agentic coding</h2>
-      <p>All of Lichess-Tab5's code (firmware, simulator, tests, build setup, CI) and this website were written with agentic coding: AI coding agents wrote and changed the code, ran the builds and tests and fixed the failures. The maintainer set the plan and the architecture, reviewed every step and tested on real hardware.</p>
+      <p>All of TabChess's code (firmware, simulator, tests, build setup, CI) and this website were written with agentic coding: AI coding agents wrote and changed the code, ran the builds and tests and fixed the failures. The maintainer set the plan and the architecture, reviewed every step and tested on real hardware.</p>
       <div class="num">
         <div><b>6</b><span>milestones planned</span></div>
         <div><b>6</b><span>done and tested on a Tab5</span></div>
@@ -481,22 +481,22 @@ footer a{color:#f3e9d8}
 <section id="donate">
   <div class="wrap">
     <h2>Keep the clocks ticking</h2>
-    <p>Lichess-Tab5 is free and stays free. Donations pay for test hardware and time for the next milestone. Every online game also runs on lichess's servers, which are funded by donations too, so please consider supporting lichess.org as well.</p>
+    <p>TabChess is free and stays free. Donations pay for test hardware and time for the next milestone. Every online game also runs on lichess's servers, which are funded by donations too, so please consider supporting lichess.org as well.</p>
     <div class="cta">
-      <button class="btn don donate-open" type="button">♥ Donate to Lichess-Tab5</button>
+      <button class="btn don donate-open" type="button">♥ Donate to TabChess</button>
       <a class="btn" href="https://lichess.org/patron">Support lichess.org</a>
     </div>
   </div>
 </section>
 <footer>
   <div class="wrap">
-    <span>Lichess-Tab5 · MIT licence · not affiliated with lichess.org</span>
-    <span><a href="https://github.com/vezzini/Lichess-Tab5">GitHub</a> · <a href="https://github.com/vezzini/Lichess-Tab5/issues">Report an issue</a> · <a href="https://lichess.org/api">Lichess API</a></span>
+    <span>TabChess · MIT licence · not affiliated with lichess.org</span>
+    <span><a href="https://github.com/vezzini/TabChess">GitHub</a> · <a href="https://github.com/vezzini/TabChess/issues">Report an issue</a> · <a href="https://lichess.org/api">Lichess API</a></span>
   </div>
 </footer>
 
 <dialog id="donateDlg" aria-labelledby="dlgT">
-  <h3 id="dlgT" style="font-size:22px">Support Lichess-Tab5</h3>
+  <h3 id="dlgT" style="font-size:22px">Support TabChess</h3>
   <p>Every amount helps. Choose how you'd like to give:</p>
   <div class="opts">
     <a class="btn don sponsor-link" href="https://github.com/sponsors/vezzini">♥ GitHub Sponsors</a>

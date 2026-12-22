@@ -29,7 +29,7 @@ static const char *TAG = "main";
 void app_main(void)
 {
     crash_log_init();
-    ESP_LOGI(TAG, "Lichess-Tab5 %s starting", hal_app_version());
+    ESP_LOGI(TAG, "TabChess %s starting", hal_app_version());
     if (!hal_display_init()) {
         return;
     }

@@ -54,7 +54,7 @@ int hal_http_request(const char *method, const char *url, const char *bearer_tok
     curl_easy_setopt(c, CURLOPT_URL, url);
     curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, method);
     curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, "Lichess-Tab5-sim");
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "TabChess-sim");
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, write_cb);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
     curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeout_ms);
@@ -122,7 +122,7 @@ int hal_http_stream_lines(const char *method, const char *url, const char *beare
     curl_easy_setopt(c, CURLOPT_URL, url);
     curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, method);
     curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, "Lichess-Tab5-sim");
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "TabChess-sim");
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, stream_write);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &st);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 15000L);

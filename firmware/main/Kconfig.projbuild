@@ -1,4 +1,4 @@
-menu "Lichess-Tab5"
+menu "TabChess"
 
     config TAB5_WIFI_SSID
         string "Wi-Fi SSID"
@@ -22,7 +22,7 @@ menu "Lichess-Tab5"
 
     config TAB5_UPDATE_REPO
         string "GitHub repository for updates"
-        default "vezzini/Lichess-Tab5"
+        default "vezzini/TabChess"
         help
             "Updates" in the menu offers this repository's latest release
             (its lichess_tab5.bin). The Tab5 installs it only if it is signed

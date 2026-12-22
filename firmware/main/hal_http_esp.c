@@ -33,7 +33,7 @@ int hal_http_request(const char *method, const char *url, const char *bearer_tok
         .method = parse_method(method),
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = timeout_ms,
-        .user_agent = "Lichess-Tab5",
+        .user_agent = "TabChess",
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return -1;
@@ -102,7 +102,7 @@ int hal_http_stream_lines(const char *method, const char *url, const char *beare
         .method = parse_method(method),
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 15000,        /* connect and TLS handshake */
-        .user_agent = "Lichess-Tab5",
+        .user_agent = "TabChess",
         .buffer_size = 2048,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);

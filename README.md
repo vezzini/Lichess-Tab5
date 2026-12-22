@@ -1,9 +1,26 @@
-# Lichess-Tab5
+# TabChess
 
 A native, lichess-style chess client for the **M5Stack Tab5** (ESP32-P4, 5" 1280×720 touch).
 Games run through the official Lichess API. Stockfish runs server-side and never on the device.
 
-> Not affiliated with lichess.org. The name refers to the Lichess API it uses; pick a product name before any public release (plan §9).
+> Not affiliated with lichess.org. The name refers to nothing official: TabChess is an independent client that uses the public Lichess API.
+
+## Quick install
+
+You need an M5Stack Tab5 and a USB-C cable. You don't need Docker or a toolchain.
+
+1. Download `tabchess_full.bin` from the [latest release](https://github.com/vezzini/TabChess/releases/latest).
+2. Plug the Tab5 into your computer.
+3. Install [esptool](https://docs.espressif.com/projects/esptool/) (`pip install esptool`) and flash the file at address 0:
+
+   ```sh
+   esptool.py --chip esp32p4 write_flash 0x0 tabchess_full.bin
+   ```
+
+   Add `-p /dev/ttyACM0` (Linux), `-p /dev/cu.usbmodem*` (macOS) or `-p COM5` (Windows) if esptool picks the wrong port.
+4. On first start, open the setup page shown on the screen to enter your Wi-Fi and your Lichess token.
+
+Flashing keeps your Wi-Fi, token and saved games. Later releases install from **Updates** in the Tab5's menu, so you only flash over USB once.
 
 ## Repo layout
 
@@ -63,7 +80,7 @@ Close the serial monitor first only if you flash; OpenOCD and the monitor use di
 On start-up the firmware joins Wi-Fi through the ESP32-C6 and requests `https://lichess.org/api/status`; the result appears in the side panel and the serial log. Set the network once:
 
 ```sh
-idf.py -C firmware menuconfig    # Lichess-Tab5 > Wi-Fi SSID / Wi-Fi password
+idf.py -C firmware menuconfig    # TabChess > Wi-Fi SSID / Wi-Fi password
 ```
 
 The values are stored in `firmware/sdkconfig`, which git ignores. `idf.py set-target` recreates that file, so set them again after it. The simulator uses the PC's own connection and needs no setup.
@@ -83,7 +100,7 @@ The BSP covers both panel/touch variants (ILI9881C + GT911 and ST7123). `sdkconf
 
 ## Status
 
-All six milestones (M0 to M6) are done and tested on a Tab5. M6 finished with release 0.6.2; the current release is [0.7.0](https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.7.0), which no longer reports a crash after a press of the power button. Flash it once with `tools/flash_release.sh` (see [docs/releasing.md](docs/releasing.md)); later releases install from the menu.
+All six milestones (M0 to M6) are done and tested on a Tab5. M6 finished with release 0.6.2; the current release is [0.7.0](https://github.com/vezzini/TabChess/releases/tag/v0.7.0), which no longer reports a crash after a press of the power button. Flash it once with `tools/flash_release.sh` (see [docs/releasing.md](docs/releasing.md)); later releases install from the menu.
 
 ### M0 bring-up
 

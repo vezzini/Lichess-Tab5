@@ -1457,7 +1457,7 @@ static void test_power(void)
  * Tab5 restarts into it. */
 #define REL(tag) "{\"tag_name\":\"" tag "\",\"draft\":false,\"prerelease\":false,\"body\":\"Faster hints.\"," \
     "\"assets\":[{\"name\":\"lichess_tab5.bin\",\"size\":2380864,\"browser_download_url\":" \
-    "\"https://github.com/vezzini/Lichess-Tab5/releases/download/" tag "/lichess_tab5.bin\"}]}"
+    "\"https://github.com/vezzini/TabChess/releases/download/" tag "/lichess_tab5.bin\"}]}"
 
 static bool update_settled(void)
 {
