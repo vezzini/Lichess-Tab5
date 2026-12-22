@@ -61,9 +61,27 @@ flash a release signed with it over USB once.
 
    Type the PIV PIN, touch the key. The script checks the signature against
    `firmware/release_key.pem`, uploads the signed file and publishes the
-   release.
+   release. It also makes `lichess_tab5_full.bin` (see below), checks that
+   the signed app is intact in it, and uploads it too.
 4. Edit the release's notes on GitHub: the Tab5 shows them before it
    installs.
+
+## The single-file image (M5Burner, web flashers)
+
+Each release has `lichess_tab5_full.bin`: the bootloader, partition table,
+OTA data and the signed app in one file, to be written at offset 0
+(`esptool.py --chip esp32p4 write_flash 0x0 lichess_tab5_full.bin`). It is
+made by `tools/sign_release.sh` after signing, so it holds the signed app
+and a Tab5 flashed with it takes later releases from the menu. It does not
+write NVS or the storage partition, so Wi-Fi, the token and saved games stay
+unless the flashing tool erases the whole flash first.
+
+Use it for:
+
+- **M5Burner**: upload it as the firmware file of the Lichess-Tab5 entry for
+  each release, with the same version as `firmware/version.txt`.
+- **A web flasher** (ESP Web Tools): point its manifest at the file, at
+  offset 0.
 
 ## A fork
 
