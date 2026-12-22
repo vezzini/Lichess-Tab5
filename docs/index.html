@@ -151,7 +151,7 @@ nav .btn{min-height:40px;padding:0 14px}
 <section id="features">
   <div class="wrap">
     <h2>What it does today</h2>
-    <p>All six milestones, M0 to M6, are done and tested on a Tab5 (board v3). <a href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.6.2">Release 0.6.2</a> finished M6, and the current release is <a href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.7.0">0.7.0</a>, which no longer reports a crash after a press of the power button: flash it once over USB (step 4), and later releases install from the menu.</p>
+    <p>All six milestones, M0 to M6, are done and tested on a Tab5 (board v3). The current release is <a href="https://github.com/vezzini/Lichess-Tab5/releases/tag/v0.7.0">0.7.0</a>: flash it over USB (step 4), or update over the air from the menu.</p>
     <div class="feat" id="featGrid"></div>
   </div>
 </section>
@@ -381,7 +381,7 @@ riscv32-esp-elf-gdb -ex "target extended-remote :3333" -ex "mon reset halt" \
           <li><b>"Token rejected" or a missing permission:</b> create a new token with the link in step 7; it needs <code>board:play</code> and <code>challenge:write</code>.</li>
           <li><b>Engine errors in a game against the computer:</b> stockfish.online is down or unreachable. The message gives the reason; tap Retry, try again later or play the lichess AI instead.</li>
           <li><b>Updates says "this firmware is not a signed release":</b> the Tab5 runs your own or a CI build. Flash a release once (step 4).</li>
-          <li><b>"The Tab5 restarted" after a crash:</b> the report is in <code>crash.log</code> and on the serial log at that start. Please attach it to an issue. Before 0.7.0, a press of the power button while on USB also gave a false &ldquo;watchdog&rdquo; report: update to stop it.</li>
+          <li><b>"The Tab5 restarted" after a crash:</b> the report is in <code>crash.log</code> and on the serial log at that start. Please attach it to an issue.</li>
           <li><b>Wi-Fi dropped mid-game:</b> the Tab5 reconnects and offers to resume games still running on lichess.</li>
           <li><b>Anything else:</b> open an issue with the serial log from <code>idf.py monitor</code> and your Tab5's board version.</li>
         </ul>
